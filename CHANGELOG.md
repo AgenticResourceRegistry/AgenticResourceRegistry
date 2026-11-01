@@ -43,6 +43,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixes
 
+- ignore malformed capability-lock entries when creating agents and attributing session resources (#2026)
 - cap Typer below 0.29, which makes every `observal` command fail when the package is installed with a fresh dependency resolution (`uv tool install`, `pipx`)
 - accept Kiro universal array hooks across doctor, scan, inventory, and agent profile rewrites; preserve user hooks and skip unreadable profiles (#2015, #2024)
 - install and refresh array-based Kiro registry hook files without duplicating named entries or replacing unrelated hooks (#2020)
