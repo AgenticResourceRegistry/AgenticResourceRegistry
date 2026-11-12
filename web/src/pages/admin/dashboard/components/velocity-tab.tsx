@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
 // SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
 // SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
+// SPDX-FileCopyrightText: 2026 Deepesh Kumar <akadeepesh1710@gmail.com>
 // SPDX-License-Identifier: Apache-2.0
 
 
@@ -10,6 +11,7 @@ import {
 } from "recharts";
 import { useExecVelocity, useExecTopAgents, useExecTimeToValue } from "@/hooks/use-api";
 import { StatCard } from "./stat-card";
+import { CardErrorBoundary } from "./card-error-boundary";
 
 function Sparkline({ data }: { data: number[] }) {
   if (!data || data.length < 2) return null;
@@ -55,65 +57,73 @@ export function VelocityTab() {
   return (
     <div className="space-y-6 pt-4">
       <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl bg-border sm:grid-cols-3">
-        <StatCard label="Multiplier" value={`${velocity?.multiplier ?? 0}x`} subtitle="vs baseline" />
-        <StatCard label="Current Avg" value={Math.round(velocity?.current_weekly_avg ?? 0)} subtitle="traces/week" />
-        <StatCard label="Baseline Avg" value={Math.round(velocity?.baseline_weekly_avg ?? 0)} subtitle="traces/week (first 4 weeks)" />
+        <CardErrorBoundary compact>{() => <StatCard label="Multiplier" value={`${velocity?.multiplier ?? 0}x`} subtitle="vs baseline" />}</CardErrorBoundary>
+        <CardErrorBoundary compact>{() => <StatCard label="Current Avg" value={Math.round(velocity?.current_weekly_avg ?? 0)} subtitle="traces/week" />}</CardErrorBoundary>
+        <CardErrorBoundary compact>{() => <StatCard label="Baseline Avg" value={Math.round(velocity?.baseline_weekly_avg ?? 0)} subtitle="traces/week (first 4 weeks)" />}</CardErrorBoundary>
       </div>
-      <VelocityChart weekly={velocity?.weekly ?? []} />
-      <div className="overflow-x-auto rounded-xl bg-card shadow-sm">
-        <div className="p-4 border-b border-border">
-          <h3 className="text-sm font-medium">Best Agent Files</h3>
-          <p className="text-xs text-muted-foreground">Ranked by composite score (sessions × 0.4 + downloads × 0.3 + rating × 0.3)</p>
-        </div>
-        {agentsLoading ? (
-          <div className="p-4">
-            <div className="h-40 animate-pulse bg-muted/30 rounded" />
+      <CardErrorBoundary>
+        <VelocityChart weekly={velocity?.weekly ?? []} />
+      </CardErrorBoundary>
+      <CardErrorBoundary>
+        {() => (
+          <div className="overflow-x-auto rounded-xl bg-card shadow-sm">
+            <div className="p-4 border-b border-border">
+              <h3 className="text-sm font-medium">Best Agent Files</h3>
+              <p className="text-xs text-muted-foreground">Ranked by composite score (sessions × 0.4 + downloads × 0.3 + rating × 0.3)</p>
+            </div>
+            {agentsLoading ? (
+              <div className="p-4">
+                <div className="h-40 animate-pulse bg-muted/30 rounded" />
+              </div>
+            ) : !topAgents || topAgents.length === 0 ? (
+              <div className="p-8 text-center text-sm text-muted-foreground">
+                No Agent Files with session data yet.
+              </div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/30">
+                    <th className="text-left p-3 font-medium">#</th>
+                    <th className="text-left p-3 font-medium">Agent File</th>
+                    <th className="text-left p-3 font-medium">Category</th>
+                    <th className="text-left p-3 font-medium">Score</th>
+                    <th className="text-left p-3 font-medium">Sessions</th>
+                    <th className="text-left p-3 font-medium">Downloads</th>
+                    <th className="text-left p-3 font-medium">Rating</th>
+                    <th className="text-left p-3 font-medium">Trend</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topAgents.map((agent, i) => (
+                    <tr key={agent.id} className="border-b border-border">
+                      <td className="p-3 text-muted-foreground font-mono text-xs">{i + 1}</td>
+                      <td className="p-3 font-semibold">{agent.name}</td>
+                      <td className="p-3 text-muted-foreground">{agent.category}</td>
+                      <td className="p-3">
+                        <div className="flex items-center gap-2">
+                          <div className="w-12 h-1.5 bg-muted rounded-full overflow-hidden">
+                            <div className="h-full bg-primary rounded-full" style={{ width: `${agent.composite_score}%` }} />
+                          </div>
+                          <span className="text-xs tabular-nums text-muted-foreground">{agent.composite_score}</span>
+                        </div>
+                      </td>
+                      <td className="p-3 tabular-nums">{agent.sessions.toLocaleString()}</td>
+                      <td className="p-3 tabular-nums">{agent.downloads.toLocaleString()}</td>
+                      <td className="p-3 tabular-nums">{agent.avg_rating ? `${agent.avg_rating}/5` : "—"}</td>
+                      <td className="p-3">
+                        <Sparkline data={agent.weekly_trend} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
-        ) : !topAgents || topAgents.length === 0 ? (
-          <div className="p-8 text-center text-sm text-muted-foreground">
-            No Agent Files with session data yet.
-          </div>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/30">
-                <th className="text-left p-3 font-medium">#</th>
-                <th className="text-left p-3 font-medium">Agent File</th>
-                <th className="text-left p-3 font-medium">Category</th>
-                <th className="text-left p-3 font-medium">Score</th>
-                <th className="text-left p-3 font-medium">Sessions</th>
-                <th className="text-left p-3 font-medium">Downloads</th>
-                <th className="text-left p-3 font-medium">Rating</th>
-                <th className="text-left p-3 font-medium">Trend</th>
-              </tr>
-            </thead>
-            <tbody>
-              {topAgents.map((agent, i) => (
-                <tr key={agent.id} className="border-b border-border">
-                  <td className="p-3 text-muted-foreground font-mono text-xs">{i + 1}</td>
-                  <td className="p-3 font-semibold">{agent.name}</td>
-                  <td className="p-3 text-muted-foreground">{agent.category}</td>
-                  <td className="p-3">
-                    <div className="flex items-center gap-2">
-                      <div className="w-12 h-1.5 bg-muted rounded-full overflow-hidden">
-                        <div className="h-full bg-primary rounded-full" style={{ width: `${agent.composite_score}%` }} />
-                      </div>
-                      <span className="text-xs tabular-nums text-muted-foreground">{agent.composite_score}</span>
-                    </div>
-                  </td>
-                  <td className="p-3 tabular-nums">{agent.sessions.toLocaleString()}</td>
-                  <td className="p-3 tabular-nums">{agent.downloads.toLocaleString()}</td>
-                  <td className="p-3 tabular-nums">{agent.avg_rating ? `${agent.avg_rating}/5` : "—"}</td>
-                  <td className="p-3">
-                    <Sparkline data={agent.weekly_trend} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         )}
-      </div>
-      <TimeToValue />
+      </CardErrorBoundary>
+      <CardErrorBoundary>
+        <TimeToValue />
+      </CardErrorBoundary>
     </div>
   );
 }

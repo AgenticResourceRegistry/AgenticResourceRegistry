@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
 // SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
 // SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
+// SPDX-FileCopyrightText: 2026 Deepesh Kumar <akadeepesh1710@gmail.com>
 // SPDX-License-Identifier: Apache-2.0
 
 
@@ -9,6 +10,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { useExecAdoption, useExecAgentCounts, useExecUsageByCategory, useExecPlatformCoverage } from "@/hooks/use-api";
 import { StatCard } from "./stat-card";
 import { DashboardRangeContext } from "../context";
+import { CardErrorBoundary } from "./card-error-boundary";
 
 export function AdoptionTab() {
   const range = useContext(DashboardRangeContext);
@@ -41,80 +43,94 @@ export function AdoptionTab() {
   return (
     <div className="space-y-6 pt-4">
       <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl bg-border shadow-sm sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="AI Adoption" value={`${adoption?.current_pct ?? 0}%`} subtitle="of users active" />
-        <StatCard label="Active Users" value={adoption?.active_users ?? 0} subtitle={`of ${adoption?.total_users ?? 0} total`} />
-        <StatCard label="Departments" value={adoption?.departments_covered ?? 0} subtitle="with AI usage" />
-        <StatCard label="Active Agent Files" value={agents?.active ?? 0} subtitle={`of ${agents?.total ?? 0} total`} />
+        <CardErrorBoundary compact>{() => <StatCard label="AI Adoption" value={`${adoption?.current_pct ?? 0}%`} subtitle="of users active" />}</CardErrorBoundary>
+        <CardErrorBoundary compact>{() => <StatCard label="Active Users" value={adoption?.active_users ?? 0} subtitle={`of ${adoption?.total_users ?? 0} total`} />}</CardErrorBoundary>
+        <CardErrorBoundary compact>{() => <StatCard label="Departments" value={adoption?.departments_covered ?? 0} subtitle="with AI usage" />}</CardErrorBoundary>
+        <CardErrorBoundary compact>{() => <StatCard label="Active Agent Files" value={agents?.active ?? 0} subtitle={`of ${agents?.total ?? 0} total`} />}</CardErrorBoundary>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <AdoptionChart monthly={adoption?.monthly ?? []} />
+        <CardErrorBoundary className="lg:col-span-2">
+          <AdoptionChart monthly={adoption?.monthly ?? []} />
+        </CardErrorBoundary>
 
 
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <h3 className="text-sm font-medium mb-4">Agent Files by Category</h3>
-          <div className="flex items-center gap-4 mb-4 text-xs text-muted-foreground">
-            <span><strong className="text-foreground">{agents?.published ?? 0}</strong> published</span>
-            <span><strong className="text-foreground">{agents?.in_development ?? 0}</strong> in dev</span>
-          </div>
-          <div className="space-y-2">
-            {agents?.by_category?.map((cat) => (
-              <div key={cat.category} className="flex items-center justify-between text-sm">
-                <span className="truncate">{cat.category}</span>
-                <span className="font-semibold tabular-nums">{cat.count}</span>
+        <CardErrorBoundary>
+          {() => (
+            <div className="rounded-xl bg-card shadow-sm p-5">
+              <h3 className="text-sm font-medium mb-4">Agent Files by Category</h3>
+              <div className="flex items-center gap-4 mb-4 text-xs text-muted-foreground">
+                <span><strong className="text-foreground">{agents?.published ?? 0}</strong> published</span>
+                <span><strong className="text-foreground">{agents?.in_development ?? 0}</strong> in dev</span>
               </div>
-            ))}
-            {(!agents?.by_category || agents.by_category.length === 0) && (
-              <p className="text-xs text-muted-foreground">No Agent Files yet.</p>
-            )}
-          </div>
-        </div>
+              <div className="space-y-2">
+                {agents?.by_category?.map((cat) => (
+                  <div key={cat.category} className="flex items-center justify-between text-sm">
+                    <span className="truncate">{cat.category}</span>
+                    <span className="font-semibold tabular-nums">{cat.count}</span>
+                  </div>
+                ))}
+                {(!agents?.by_category || agents.by_category.length === 0) && (
+                  <p className="text-xs text-muted-foreground">No Agent Files yet.</p>
+                )}
+              </div>
+            </div>
+          )}
+        </CardErrorBoundary>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <h3 className="text-sm font-medium mb-4">Agent File Usage by Category</h3>
-          {usage && usage.length > 0 ? (
-            <div className="space-y-3">
-              {usage.slice(0, 8).map((item) => (
-                <div key={item.category} className="flex items-center gap-3">
-                  <span className="text-sm w-32 truncate">{item.category}</span>
-                  <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-primary rounded-full"
-                      style={{ width: `${Math.min((item.sessions / (usage[0]?.sessions || 1)) * 100, 100)}%` }}
-                    />
-                  </div>
-                  <span className="text-xs tabular-nums text-muted-foreground w-16 text-right">{item.sessions.toLocaleString()}</span>
-                  <span className={`text-xs tabular-nums w-12 text-right ${item.growth_pct > 0 ? "text-success" : item.growth_pct < 0 ? "text-destructive" : "text-muted-foreground"}`}>
-                    {item.growth_pct > 0 ? "+" : ""}{item.growth_pct}%
-                  </span>
+        <CardErrorBoundary>
+          {() => (
+            <div className="rounded-xl bg-card shadow-sm p-5">
+              <h3 className="text-sm font-medium mb-4">Agent File Usage by Category</h3>
+              {usage && usage.length > 0 ? (
+                <div className="space-y-3">
+                  {usage.slice(0, 8).map((item) => (
+                    <div key={item.category} className="flex items-center gap-3">
+                      <span className="text-sm w-32 truncate">{item.category}</span>
+                      <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-primary rounded-full"
+                          style={{ width: `${Math.min((item.sessions / (usage[0]?.sessions || 1)) * 100, 100)}%` }}
+                        />
+                      </div>
+                      <span className="text-xs tabular-nums text-muted-foreground w-16 text-right">{item.sessions.toLocaleString()}</span>
+                      <span className={`text-xs tabular-nums w-12 text-right ${item.growth_pct > 0 ? "text-success" : item.growth_pct < 0 ? "text-destructive" : "text-muted-foreground"}`}>
+                        {item.growth_pct > 0 ? "+" : ""}{item.growth_pct}%
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              ) : (
+                <p className="text-sm text-muted-foreground">No usage data yet.</p>
+              )}
             </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No usage data yet.</p>
           )}
-        </div>
+        </CardErrorBoundary>
 
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <h3 className="text-sm font-medium mb-4">Platform Coverage</h3>
-          {platforms && platforms.length > 0 ? (
-            <div className="space-y-3">
-              {platforms.map((p) => (
-                <div key={p.platform} className="flex items-center justify-between text-sm">
-                  <span className="font-medium">{p.platform}</span>
-                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                    <span>{p.users} users</span>
-                    <span className="tabular-nums font-semibold text-foreground">{p.sessions.toLocaleString()} sessions</span>
-                  </div>
+        <CardErrorBoundary>
+          {() => (
+            <div className="rounded-xl bg-card shadow-sm p-5">
+              <h3 className="text-sm font-medium mb-4">Platform Coverage</h3>
+              {platforms && platforms.length > 0 ? (
+                <div className="space-y-3">
+                  {platforms.map((p) => (
+                    <div key={p.platform} className="flex items-center justify-between text-sm">
+                      <span className="font-medium">{p.platform}</span>
+                      <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                        <span>{p.users} users</span>
+                        <span className="tabular-nums font-semibold text-foreground">{p.sessions.toLocaleString()} sessions</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              ) : (
+                <p className="text-sm text-muted-foreground">No platform data yet.</p>
+              )}
             </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No platform data yet.</p>
           )}
-        </div>
+        </CardErrorBoundary>
       </div>
     </div>
   );
