@@ -50,6 +50,7 @@ from api.routes.sandbox import router as sandbox_router
 from api.routes.scim import router as scim_router
 from api.routes.sessions import router as sessions_router
 from api.routes.skill import router as skill_router
+from api.routes.skills_mcp import router as skills_mcp_router
 from api.routes.sso_saml import router as sso_saml_router
 from api.routes.sso_saml import saml_health_probe
 from api.routes.support import router as support_router
@@ -75,6 +76,7 @@ REST_ROUTERS = (
     agent_shares_router,
     preview_router,
     skill_router,
+    skills_mcp_router,
     hook_router,
     prompt_router,
     sandbox_router,
