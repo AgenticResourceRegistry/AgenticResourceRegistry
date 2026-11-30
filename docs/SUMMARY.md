@@ -37,6 +37,7 @@
 * [Create and reuse components](guides/components.md)
 * [Publish an MCP configuration](registry-mcp-helper.md)
 * [Publish a skill](registry-skill-helper.md)
+* [Use registry skills over MCP](guides/skills-over-mcp.md)
 * [Publish a hook](registry-hook-helper.md)
 * [Publish and render a prompt](guides/publish-a-prompt.md)
 * [Publish a sandbox configuration](registry-sandbox-helper.md)

@@ -27,6 +27,12 @@ Base path: `/api/v1`.
 | `GET` | `/auth/oauth/login` | Initiate OAuth SSO flow |
 | `GET` | `/auth/oauth/callback` | OAuth callback handler |
 
+## Skills over MCP
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/mcp-skills` | MCP Streamable HTTP endpoint serving approved, complete registry skills through the MCP Skills extension. Takes one JSON-RPC message per request. `GET` and `DELETE` return `405`. Requires a bearer token unless the public registry is enabled. See [Use registry skills over MCP](/guides/skills-over-mcp) |
+
 ## Registry
 
 Per type: `mcps`, `agents`, `skills`, `hooks`, `prompts`, `sandboxes`.
