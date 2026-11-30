@@ -14,13 +14,14 @@ The CLI is packaged as a Python project. From the repo root:
 uv pip install -e .
 ```
 
-This installs three entry points:
+This installs four entry points:
 
 | Command                | Purpose                                  |
 | ---------------------- | ---------------------------------------- |
 | `observal`             | Main CLI                                 |
 | `observal-sandbox-run` | Sandbox execution runner                 |
 | `observal-sandbox-mcp` | MCP interface for configured sandboxes   |
+| `observal-skills-mcp`  | stdio MCP server for registry skills     |
 
 ## Quick Start
 
