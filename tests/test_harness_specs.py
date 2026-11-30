@@ -2,8 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
-from observal_cli.harness_specs import claude_code_hooks_spec, kiro_hooks_spec
+from observal_cli.harness_specs import claude_code_hooks_spec, copilot_hooks_spec, kiro_hooks_spec
 from observal_cli.shared.utils import is_observal_hook_entry, is_observal_matcher_group
+from observal_shared.harness_registry import HARNESS_REGISTRY
 
 
 def test_hooks_spec_version_is_string():
@@ -86,3 +87,31 @@ def test_kiro_build_hooks_with_agent_id():
     hooks = kiro_hooks_spec.build_kiro_hooks(agent_id="test-agent")
     cmd = hooks["userPromptSubmit"][0]["command"]
     assert "OBSERVAL_AGENT_ID=test-agent" in cmd or 'set "OBSERVAL_AGENT_ID=test-agent"' in cmd
+
+
+def test_copilot_hook_events_match_registry():
+    spec = copilot_hooks_spec.build_copilot_hooks()
+    events = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"}
+    assert spec["version"] == 1
+    assert set(spec["hooks"]) == events
+    registered_targets = HARNESS_REGISTRY["copilot"]["hook_events_map"]
+    for event in events:
+        assert registered_targets[event] == event
+
+
+def test_copilot_hooks_include_both_platform_commands():
+    hooks = copilot_hooks_spec.build_copilot_hooks("project/hooks", "custom-posix-hook")["hooks"]
+    for commands in hooks.values():
+        assert commands == [
+            {
+                "type": "command",
+                "bash": "custom-posix-hook",
+                "command": "powershell -ExecutionPolicy Bypass -File project/hooks/run_hook.ps1",
+                "timeoutSec": 10,
+            }
+        ]
+
+    default_hooks = copilot_hooks_spec.build_copilot_hooks()["hooks"]
+    for (command,) in default_hooks.values():
+        assert command["bash"].endswith(" -m observal_cli.hooks.session_push --harness copilot --json-response")
+        assert command["command"] == "powershell -ExecutionPolicy Bypass -File .github/hooks/run_hook.ps1"
