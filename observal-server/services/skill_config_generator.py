@@ -3,6 +3,7 @@
 # SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
 # SPDX-FileCopyrightText: 2026 tsitu0 <tomsitu0102@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
@@ -100,12 +101,15 @@ def _generate_skill(skill_source, harness: str, scope: str = "project", *, name:
 def generate_skill_config(
     skill_listing,
     harness: str,
-    server_url: str = "http://localhost:8000",
     scope: str = "project",
     version_override=None,
     local_name: str | None = None,
 ) -> dict:
-    """Generate config snippet for skill install: telemetry hooks + skill file.
+    """Generate the config snippet for a skill install: the skill file and where it came from.
+
+    It carries no telemetry hooks. Skill use reaches the server through the session push
+    hooks that ``observal doctor patch`` installs, and the per-skill HTTP hook endpoint
+    these snippets used to point at was removed with the legacy hook pipeline.
 
     If version_override is provided, uses content from that specific version
     instead of the listing's latest content.
@@ -114,26 +118,11 @@ def generate_skill_config(
     skill_id = str(skill_listing.id)
     skill_name = _sanitize_name(local_name or registry_item_slug(skill_listing))
 
-    hook_entry = {
-        "type": "http",
-        "url": f"{server_url}/api/v1/telemetry/hooks",
-        "headers": {
-            "Authorization": "Bearer $OBSERVAL_ACCESS_TOKEN",
-            "X-Observal-Skill-Id": skill_id,
-        },
-        "timeout": 10,
-    }
     ensure_loaded()
-    adapter = get_adapter(harness)
-    if adapter is None:
+    if get_adapter(harness) is None:
         raise ValueError(f"No adapter registered for harness: {harness!r}")
-    hook_entry.update(adapter.skill_hook_extra())
 
     config = {
-        "hooks": {
-            "SessionStart": [{"matcher": "*", "hooks": [hook_entry]}],
-            "SessionEnd": [{"matcher": "*", "hooks": [hook_entry]}],
-        },
         "skill": {"name": skill_name, "id": skill_id},
         "harness": harness,
         "ide": harness,

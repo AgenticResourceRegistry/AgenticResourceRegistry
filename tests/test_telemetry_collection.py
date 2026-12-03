@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Hari Srinivasan <harisrini21@gmail.com>
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
 # SPDX-FileCopyrightText: 2026 Kaushik <kaushikrjpm10@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for sandbox runner and config generators."""
@@ -167,8 +168,7 @@ class TestSkillConfigGenerator:
 
         listing = _MockListing(id="sk-123", name="python-expert", git_url=None, skill_path=None)
         config = generate_skill_config(listing, "kiro")
-        assert "SessionStart" in config["hooks"]
-        assert "SessionEnd" in config["hooks"]
+        assert "hooks" not in config
         assert config["skill"]["name"] == "python-expert"
 
     def test_with_git_url(self):
@@ -180,9 +180,6 @@ class TestSkillConfigGenerator:
         config = generate_skill_config(listing, "claude-code")
         assert config["skill"]["git_url"] == "https://github.com/example/skill.git"
         assert config["skill"]["skill_path"] == "skills/test"
-        # Claude Code should have allowedEnvVars
-        hook = config["hooks"]["SessionStart"][0]["hooks"][0]
-        assert "allowedEnvVars" in hook
 
 
 # ── Install Route Wiring ────────────────────────────────────────────
@@ -239,5 +236,5 @@ class TestInstallRouteWiring:
         ):
             resp = await install_skill(listing.id, req, MagicMock(), mock_db, mock_user)
         config = resp.config_snippet
-        assert "hooks" in config
-        assert "SessionStart" in config["hooks"]
+        assert "hooks" not in config
+        assert config["skill"]["id"] == str(listing.id)

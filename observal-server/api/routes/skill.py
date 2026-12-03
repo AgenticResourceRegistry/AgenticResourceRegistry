@@ -4,6 +4,7 @@
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
 # SPDX-FileCopyrightText: 2026 Shreem Seth <shreemseth26@gmail.com>
 # SPDX-FileCopyrightText: 2026 tsitu0 <tomsitu0102@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 import uuid
@@ -555,7 +556,6 @@ async def install_skill(
         except SkillValidationError as exc:
             raise HTTPException(status_code=409, detail="Selected skill folder has no valid review revision") from exc
 
-    from api.routes.config import derive_endpoints
     from services.skill_config_generator import generate_skill_config
 
     folder_name = None
@@ -569,11 +569,9 @@ async def install_skill(
         if req.local_name is not None and req.local_name != folder_name:
             raise HTTPException(status_code=409, detail="local_name must match SKILL.md name for a complete folder")
 
-    endpoints = await derive_endpoints(request)
     config = generate_skill_config(
         listing,
         req.harness,
-        server_url=endpoints["api"],
         scope=req.scope,
         version_override=installed,
         local_name=req.local_name,
