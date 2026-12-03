@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from observal_cli.cmd_doctor import _cleanup_codex, _cleanup_cursor, _patch_codex, _patch_cursor
+from observal_cli.cmd_doctor import _cleanup_codex, _cleanup_cursor, _is_observal_push, _patch_codex, _patch_cursor
 from observal_cli.harness import ensure_loaded
 
 OTHER = "python -m my_company.session_push --harness internal"
@@ -107,3 +107,45 @@ def test_codex_cleanup_drops_a_group_left_empty(tmp_path: Path):
     assert _cleanup_codex(dry_run=False) is True
 
     assert read_hooks(hooks_path) == {"Stop": [other_group]}
+
+
+@pytest.mark.parametrize(
+    ("command", "ours"),
+    [
+        (OURS, True),
+        (STALE, True),
+        # The Windows launcher runs the module from -c code when it has to set the package root.
+        (
+            '"C:/Python/python.exe" -I -c "import sys;sys.path.insert(0,x);'
+            "import runpy;runpy.run_module('observal_cli.hooks.session_push',run_name='__main__')\"",
+            True,
+        ),
+        (OTHER, False),
+        # Mentioning the package is not running it.
+        ("python -c \"print('observal_cli.hooks.audit')\"", False),
+        ("echo observal_cli.hooks.session_push", False),
+    ],
+)
+def test_ownership_follows_the_module_the_command_runs(command: str, ours: bool):
+    assert _is_observal_push({"command": command}) is ours
+
+
+def test_codex_cleanup_leaves_a_group_without_a_hooks_list_alone(tmp_path: Path):
+    hooks_path = tmp_path / ".codex/hooks.json"
+    odd_group = {"matcher": "*", "command": OTHER}
+    ours_group = {"hooks": [{"type": "command", "command": f"{OURS} --harness codex"}]}
+    write_json(hooks_path, {"hooks": {"Stop": [odd_group, ours_group]}})
+
+    assert _cleanup_codex(dry_run=False) is True
+
+    assert read_hooks(hooks_path) == {"Stop": [odd_group]}
+
+
+@pytest.mark.parametrize("env", [None, {"OBSERVAL_HOOK_TEST": "1"}])
+def test_every_command_the_launcher_writes_counts_as_ours(env: dict[str, str] | None):
+    from observal_cli.shared import launcher
+
+    module = "observal_cli.hooks.session_push"
+    # With an env the Windows form switches from -m to -c code, so both shapes are covered.
+    for command in (launcher.posix_module_command(module), launcher.windows_module_command(module, env)):
+        assert _is_observal_push({"command": f"{command} --harness codex"}), command
