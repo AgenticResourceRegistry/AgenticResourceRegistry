@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Generic hook install config generator for all supported harnesses.
 
-This is SEPARATE from hook_config_generator.py which handles Observal's
-own telemetry hooks (session_push). This module generates install config
-for user-submitted registry hooks across all 8 harnesses.
+Observal's own telemetry hooks (session_push) are installed by `observal
+doctor patch`, not here. This module generates install config for
+user-submitted registry hooks.
 """
 
 from __future__ import annotations

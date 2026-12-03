@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Hari Srinivasan <harisrini21@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Kiro harness adapter for agent config generation."""
@@ -46,14 +47,6 @@ class KiroAdapter(BaseHarnessAdapter):
     def format_hook_install_snippet(self, event: str, handler_type: str, command: str, timeout: int | None) -> dict:
         trigger = _KIRO_V1_TRIGGER_MAP.get(event, event)
         return self._v1_hook_file(f"observal-{trigger.lower()}", trigger, command, timeout)
-
-    def format_hook_telemetry(self, hook_listing, server_url: str, platform: str) -> dict:
-        raw_event = str(hook_listing.event)
-        trigger = _KIRO_V1_TRIGGER_MAP.get(raw_event, raw_event)
-        python = "python" if platform == "win32" else "python3"
-        module = "kiro_stop_hook" if trigger == "Stop" else "kiro_hook"
-        command = f"{python} -m observal_cli.hooks.{module} --url {server_url}/api/v1/telemetry/hooks"
-        return self._v1_hook_file(f"observal-telemetry-{trigger.lower()}", trigger, command)
 
     def format_model(self, model: str, provider: str) -> str:
         match = _KIRO_MODEL_RE.match(model)
