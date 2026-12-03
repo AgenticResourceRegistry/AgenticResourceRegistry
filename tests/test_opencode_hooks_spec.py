@@ -9,9 +9,13 @@ tests cover:
 * the shape of the plugin descriptor the CLI adapter hands out
 * the declared events staying within the events the harness registry maps
 * the plugin source subscribing to every declared event
+* ``doctor patch`` installing that source at the declared global path
 """
 
 from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from observal_cli.harness_specs.opencode_hooks_spec import (
     HOOKS_SPEC_VERSION,
@@ -20,6 +24,9 @@ from observal_cli.harness_specs.opencode_hooks_spec import (
     get_plugin_source,
 )
 from observal_shared.harness_registry import HARNESS_REGISTRY
+
+if TYPE_CHECKING:
+    import pytest
 
 
 class TestBuildHooks:
@@ -81,3 +88,22 @@ class TestPluginSource:
         missing = [event for event in OPENCODE_HOOK_EVENTS if f'"{event}"' not in source]
 
         assert missing == []
+
+
+class TestDoctorPatch:
+    """``doctor patch`` must write the plugin where the spec says it lives."""
+
+    def test_writes_the_plugin_source_at_the_global_plugin_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from observal_cli.cmd_doctor import _patch_opencode
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+        assert _patch_opencode(dry_run=False) is True
+
+        # If the installer and the spec disagree on the path, OpenCode never loads the plugin.
+        installed = Path(build_hooks()["global_plugin_path"]).expanduser()
+        assert installed.is_relative_to(tmp_path)
+        assert installed.read_text(encoding="utf-8") == get_plugin_source()
