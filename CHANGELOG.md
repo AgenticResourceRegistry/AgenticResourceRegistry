@@ -8,6 +8,7 @@
 <!-- SPDX-FileCopyrightText: 2026 amogh-dongre <amoghdongre16@gmail.com> -->
 <!-- SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com> -->
 <!-- SPDX-FileCopyrightText: 2026 Meghana Inti <meghanainti149@gmail.com> -->
+<!-- SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
 # Changelog
@@ -47,6 +48,7 @@ All notable changes to this project will be documented in this file.
 - install and refresh array-based Kiro registry hook files without duplicating named entries or replacing unrelated hooks (#2020)
 - detect Kiro V3 reasoning models and durably upload companion model metadata as a fallback without changing source counts (#2023)
 - measure Kiro V3 sessions and retain assistant text, tool inputs and failures in both Kiro transcript formats; refresh Kiro-only facet caches (#2022)
+- stop printing `SessionStart` and `SessionEnd` telemetry hooks in `registry skill install` output; they were never installed and pointed at the removed `/api/v1/telemetry/hooks` endpoint (#1780)
 
 - repair in-app help links that still point at the renamed core concepts doc
 - correct the README quickstart to use `observal doctor patch`

@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Hari Srinivasan <harisrini21@gmail.com>
 # SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Claude Code harness adapter for agent config generation."""
@@ -65,9 +66,6 @@ class ClaudeCodeAdapter(BaseHarnessAdapter):
             "allowedEnvVars": ["OBSERVAL_API_KEY"],
         }
         return {"hooks": {str(hook_listing.event): [{"matcher": "*", "hooks": [entry]}]}}
-
-    def skill_hook_extra(self) -> dict:
-        return {"allowedEnvVars": ["OBSERVAL_ACCESS_TOKEN"]}
 
     def skill_frontmatter_extra(self, slash_command: str | None) -> dict:
         if not slash_command:

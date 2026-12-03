@@ -19,10 +19,6 @@
       "listing_id": "11111111-1111-4111-8111-111111111111",
       "harness": "pi",
       "config_snippet": {
-        "hooks": {
-          "SessionStart": [{"matcher": "*", "hooks": [{"type": "http", "url": "https://api.example.test/api/v1/telemetry/hooks", "headers": {"Authorization": "Bearer $OBSERVAL_ACCESS_TOKEN", "X-Observal-Skill-Id": "11111111-1111-4111-8111-111111111111"}, "timeout": 10}]}],
-          "SessionEnd": [{"matcher": "*", "hooks": [{"type": "http", "url": "https://api.example.test/api/v1/telemetry/hooks", "headers": {"Authorization": "Bearer $OBSERVAL_ACCESS_TOKEN", "X-Observal-Skill-Id": "11111111-1111-4111-8111-111111111111"}, "timeout": 10}]}]
-        },
         "skill": {"name": "example", "id": "11111111-1111-4111-8111-111111111111", "skill_path": "/", "delivery_mode": "registry_direct", "version": "1.1.0", "latest_version": "1.1.0", "bundle_version_id": "44444444-4444-4444-8444-444444444444"},
         "harness": "pi", "ide": "pi", "listing_id": "11111111-1111-4111-8111-111111111111"
       },

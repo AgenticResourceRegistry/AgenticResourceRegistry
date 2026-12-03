@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
 # SPDX-FileCopyrightText: 2026 tsitu0 <tomsitu0102@gmail.com>
 # SPDX-FileCopyrightText: 2026 Kaushik <kaushikrjpm10@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for skill_config_generator — harness-specific skill file generation."""
@@ -200,12 +201,11 @@ class TestGenerateSkillFile:
 
 
 class TestGenerateSkillConfig:
-    def test_includes_hooks(self):
-        listing = _make_skill_listing()
-        config = generate_skill_config(listing, "claude-code")
-        assert "hooks" in config
-        assert "SessionStart" in config["hooks"]
-        assert "SessionEnd" in config["hooks"]
+    @pytest.mark.parametrize("harness", ["claude-code", "kiro", "codex", "pi"])
+    def test_carries_no_telemetry_hooks(self, harness):
+        # The per-skill hook endpoint is gone; telemetry comes from the session push hooks.
+        config = generate_skill_config(_make_skill_listing(), harness)
+        assert "hooks" not in config
 
     def test_includes_skill_for_claude_code(self):
         listing = _make_skill_listing()
@@ -273,9 +273,3 @@ class TestGenerateSkillConfig:
         listing = _make_skill_listing(skill_md_content=verbatim, slash_command=None)
         with pytest.raises(SkillValidationError, match="Invalid slash command"):
             generate_skill_config(listing, "codex")
-
-    def test_claude_code_allows_env_vars(self):
-        listing = _make_skill_listing()
-        config = generate_skill_config(listing, "claude-code")
-        hook = config["hooks"]["SessionStart"][0]["hooks"][0]
-        assert "allowedEnvVars" in hook

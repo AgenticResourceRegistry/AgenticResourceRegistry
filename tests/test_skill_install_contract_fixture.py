@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Kaushik Kumar <kaushikrjpm10@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Frozen install fixture must remain byte-for-byte aligned with the server encoder."""
@@ -118,9 +119,7 @@ def test_server_bundle_fixture_binds_selected_files_modes_and_v2_digest():
     listing = SimpleNamespace(
         id=uuid.UUID(expected["listing_id"]), name="Example", namespace="acme", slug="example", version=row.version
     )
-    config = generate_skill_config(
-        listing, "pi", server_url="https://api.example.test", scope="project", version_override=row
-    )
+    config = generate_skill_config(listing, "pi", scope="project", version_override=row)
     assert config.pop("skills")["path"] == expected["skill_file_path"]
     config["skill"].pop("skill_md_content")
     config["skill"]["bundle_version_id"] = expected["version_id"]

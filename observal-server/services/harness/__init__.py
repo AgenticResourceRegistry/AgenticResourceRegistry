@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Hari Srinivasan <harisrini21@gmail.com>
 # SPDX-FileCopyrightText: 2026 Lokesh <lokeshselvam7025@gmail.com>
 # SPDX-FileCopyrightText: 2026 Kaushik <kaushikrjpm10@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Harness adapter protocol, context, and registry."""
@@ -87,8 +88,6 @@ class HarnessAdapter(Protocol):
 
     def format_hook_telemetry(self, hook_listing: Any, server_url: str, platform: str) -> dict: ...
 
-    def skill_hook_extra(self) -> dict: ...
-
     def skill_frontmatter_extra(self, slash_command: str | None) -> dict: ...
 
     def format_hook_component(self, command: str) -> dict: ...
@@ -126,9 +125,6 @@ class BaseHarnessAdapter:
 
     def format_hook_telemetry(self, hook_listing: Any, server_url: str, platform: str) -> dict:
         return {"comment": f"harness '{self.harness_name}' requires manual hook setup. See Observal docs."}
-
-    def skill_hook_extra(self) -> dict:
-        return {}
 
     def skill_frontmatter_extra(self, slash_command: str | None) -> dict:
         return {}
