@@ -10,6 +10,7 @@
 - Search and inspect
 - Personalized recommendations
 - Install components
+- Serve skills over MCP
 - Verification
 
 ## Search and inspect
@@ -101,6 +102,16 @@ observal registry mcp install NAMESPACE/SLUG --harness claude-code --raw
 ```
 
 Complete registry folders have managed receipts; upgrades require both exact reviewed provenance and an unchanged complete installed tree. Preview with `--check-upgrade` (it lists `added`, `removed`, `modified` and `mode_changed` paths), then opt in with `--upgrade`. A first install needs no backup root; replacing a folder does, so use `--backup-root DIR` only for a private, Git-ignored, same-filesystem root outside harness skill discovery. Backups are retained until explicitly pruned; restore refuses local modifications. Older unreceipted folders need an unambiguous exact-version lock entry and matching reviewed folder bytes; untracked folders cannot be silently adopted. Git and resource-less direct skills retain their existing install semantics. Never combine raw and JSON modes. JSON MCP installation requires `--no-prompt`; missing required values return a nonzero `error.result.needs_input` response before install generation. Raw mode is the only template workflow that may intentionally contain placeholders. Never print supplied environment or header values.
+
+## Serve skills over MCP
+
+For an MCP client that supports the MCP Skills extension, the registry's approved, complete skills can be listed and loaded through an MCP connection instead of installed one by one. This is a user decision about their client configuration: describe it, and register it only when asked.
+
+```bash
+claude mcp add observal-skills -- observal-skills-mcp
+```
+
+The command runs a stdio MCP server using the user's CLI login; an expired access token is refreshed once, unless an `OBSERVAL_ACCESS_TOKEN`, `OBSERVAL_API_KEY` or `OBSERVAL_TOKEN` variable is set, which overrides the saved login and is never refreshed (the user must update or unset it). `observal registry skill mcp` is the same server, but it starts only after the whole CLI has loaded. It serves only approved registry-direct skills the user may see; Git-sourced skills and skills without valid `SKILL.md` frontmatter are not served, so a missing skill is a status, delivery-mode, release or frontmatter question, not a connection fault (only approved, non-prerelease releases are served): use `observal registry skill show` for status and delivery mode, and `observal registry skill export` to inspect the reviewed `SKILL.md` frontmatter. Delivering a skill never runs its scripts. Its `--output` flag only selects the error format; protocol messages always use stdio.
 
 ## Verification
 

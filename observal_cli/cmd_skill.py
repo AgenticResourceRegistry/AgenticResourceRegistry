@@ -1692,6 +1692,33 @@ def _symlink_for_harnesses(cwd: Path, canonical: Path, skill_name: str) -> None:
         rprint(f"[dim]  → symlinked {esc(link)} → {esc(canonical)}[/dim]")
 
 
+# ── MCP ──────────────────────────────────────────────────────────────────────
+
+
+@skill_app.command(name="mcp")
+def skill_mcp(
+    output: OutputMode = typer.Option(
+        "table", "--output", "-o", help="Error format: table or json. MCP traffic always uses stdio."
+    ),
+):
+    """Serve registry skills to an MCP client over stdio (MCP Skills extension).
+
+    Register this as a stdio MCP server, for example
+    ``claude mcp add observal-skills -- observal-skills-mcp``. That is the same
+    server as this command, started on its own so it comes up without loading
+    the rest of the CLI first. The client then discovers the
+    approved skills you may use and loads them on demand. Your CLI login is
+    used, and an expired access token is refreshed once. Only complete,
+    approved registry skills are served; git-sourced skills are not.
+
+    Examples:
+      observal registry skill mcp
+    """
+    from observal_cli.skills_mcp_bridge import main as bridge_main
+
+    raise typer.Exit(bridge_main())
+
+
 # ── Edit ─────────────────────────────────────────────────────────────────────
 
 

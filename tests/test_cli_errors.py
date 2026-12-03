@@ -498,7 +498,7 @@ def test_every_leaf_command_exposes_json_machine_output():
             leaves.append(command)
 
     walk(root)
-    assert len(leaves) == 256
+    assert len(leaves) == 257
     for command in leaves:
         output = next((parameter for parameter in command.params if parameter.name == "output"), None)
         assert output is not None, command.name
@@ -748,7 +748,7 @@ def test_root_group_enforces_error_contract_for_all_commands():
                 walk(child)
 
     walk(root)
-    assert len(executable) == 262
+    assert len(executable) == 263
 
 
 @pytest.mark.parametrize(
@@ -1501,3 +1501,15 @@ def test_server_supports_uses_server_string_when_version_parsing_fails(monkeypat
 
     assert client.server_supports("example-feature") is False
     available.assert_called_once_with("example-feature", "development")
+
+
+def test_mcp_bridge_output_is_never_buffered_in_json_mode():
+    from typer.main import get_command
+
+    from observal_cli.errors import _json_stream_requested
+
+    root = get_command(app)
+    for args in (("registry", "skill", "mcp", "--output", "json"), ("registry", "skill", "mcp", "-ojson")):
+        assert _json_stream_requested(root, args) is True
+    # Ordinary commands stay buffered so a failure can still replace partial output with one error document.
+    assert _json_stream_requested(root, ("registry", "skill", "list", "--output", "json")) is False

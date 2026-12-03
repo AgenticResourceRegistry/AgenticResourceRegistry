@@ -28,6 +28,7 @@ Submit, browse, review, install, and safely update versioned skill folders, as w
 | `archive` | Archive an approved skill |
 | `unarchive` | Restore an archived skill |
 | `transfer-owner` | Transfer ownership |
+| `mcp` | Serve approved registry skills to an MCP client over stdio (MCP Skills extension) |
 | `co-authors` | List, add, or remove co-authors |
 
 Every command that returns structured data supports table and JSON output. Archive, restore, and ownership transfer require the confirmation bypass in JSON mode.
@@ -107,7 +108,16 @@ observal registry skill edit acme/review-skill --from-file updates.json --output
 
 Edit-lock conflicts preserve conflict exit code 6. Invalid fields and files use the shared validation, not-found, permission, and unavailable categories.
 
+## MCP bridge
+
+```bash
+claude mcp add observal-skills -- observal-skills-mcp
+```
+
+`mcp` runs a stdio MCP server that forwards to the registry's `/api/v1/mcp-skills` endpoint using your CLI login (an expired access token is refreshed once; an `OBSERVAL_ACCESS_TOKEN`, `OBSERVAL_API_KEY` or `OBSERVAL_TOKEN` variable overrides the saved login and is never refreshed). `observal-skills-mcp` is the same server as a separate command that starts faster, because it does not load the rest of the CLI first. A client that supports the MCP Skills extension can then list and load the approved, complete registry skills you may see. Git-sourced skills are not served. `--output` only selects the error format; protocol messages always go to stdout. See [Use registry skills over MCP](/guides/skills-over-mcp).
+
 ## Related
 
 * [`observal registry`](/cli/registry): complete registry reference
 * [`observal agent`](/cli/agent): attach skills to agents
+* [Use registry skills over MCP](/guides/skills-over-mcp)

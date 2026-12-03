@@ -196,6 +196,8 @@ def _json_stream_requested(command: click.Command, args: tuple[str, ...]) -> boo
     return json_errors_requested(args) and (
         (path == "observal auth login" and any(value in {"--sso", "--saml"} for value in args))
         or (path == "observal server logs" and any(value in {"--follow", "-f"} for value in args))
+        # An MCP stdio server answers while its client keeps stdin open; buffering would stall the session.
+        or path == "observal registry skill mcp"
     )
 
 
