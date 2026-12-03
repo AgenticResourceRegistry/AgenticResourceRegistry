@@ -87,12 +87,14 @@ def _read_json_object(path: Path) -> dict:
 
 # Every Observal hook command runs a module from this package. A bare "session_push" match is not
 # enough: Cursor and Codex keep one hooks.json shared by every tool, so another tool's hook named
-# session_push would be deleted by patch and cleanup.
-_OBSERVAL_HOOK_PACKAGE = "observal_cli.hooks."
+# session_push would be deleted by patch and cleanup. The module has to be the one the command
+# runs, either through "-m" or, for the Windows launcher, through "-c" code calling run_module;
+# a command that only mentions the package in its text belongs to someone else.
+_OBSERVAL_HOOK_RUN = re.compile(r"""(?:-m['"]?\s+['"]?|run_module\(['"])observal_cli\.hooks\.""")
 
 
 def _is_observal_push(handler: object) -> bool:
-    return isinstance(handler, dict) and _OBSERVAL_HOOK_PACKAGE in str(handler.get("command", ""))
+    return isinstance(handler, dict) and bool(_OBSERVAL_HOOK_RUN.search(str(handler.get("command", ""))))
 
 
 def _without_observal_push(groups: list) -> tuple[list, int]:
