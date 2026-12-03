@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Hari Srinivasan <harisrini21@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Cursor harness adapter for agent config generation."""
@@ -23,10 +24,6 @@ class CursorAdapter(BaseHarnessAdapter):
 
     def format_hook_install_snippet(self, event: str, handler_type: str, command: str, timeout: int | None) -> dict:
         return {"version": 1, "hooks": {event: [{"command": command}]}}
-
-    def format_hook_telemetry(self, hook_listing, server_url: str, platform: str) -> dict:
-        entry = {"type": "http", "url": f"{server_url}/api/v1/telemetry/hooks", "timeout": 10}
-        return {"hooks": {str(hook_listing.event): [{"matcher": "*", "hooks": [entry]}]}}
 
     def format_config(self, ctx: ConfigContext) -> dict:
         safe_name = ctx.safe_name

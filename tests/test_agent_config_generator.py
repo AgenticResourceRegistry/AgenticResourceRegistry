@@ -3,6 +3,7 @@
 # SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
 # SPDX-FileCopyrightText: 2026 Naraen Rammoorthi <naraen13@gmail.com>
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for canonical harness config generation."""
@@ -876,56 +877,3 @@ class TestGenerateKiroPreservation:
             cfg_default = generate_agent_config(agent, harness)
             cfg_win32 = generate_agent_config(agent, harness, platform="win32")
             assert cfg_default == cfg_win32, f"{harness} config changed with platform=win32"
-
-
-class TestHookConfigGeneratorWin32:
-    """Fix checking: hook_config_generator Windows output has no Unix syntax."""
-
-    def test_win32_kiro_hook_no_unix_syntax(self):
-        from services.hook_config_generator import generate_hook_telemetry_config
-
-        listing = MagicMock()
-        listing.event = "UserPromptSubmit"
-        cfg = generate_hook_telemetry_config(listing, "kiro", platform="win32")
-        cmd = cfg["hooks"][0]["action"]["command"]
-        for forbidden in UNIX_FORBIDDEN_IN_WIN32:
-            assert forbidden not in cmd, f"Found Unix-only '{forbidden}' in win32 hook: {cmd}"
-        assert "python " in cmd or "python -m" in cmd
-
-    def test_win32_kiro_stop_hook_no_unix_syntax(self):
-        from services.hook_config_generator import generate_hook_telemetry_config
-
-        listing = MagicMock()
-        listing.event = "Stop"
-        cfg = generate_hook_telemetry_config(listing, "kiro", platform="win32")
-        cmd = cfg["hooks"][0]["action"]["command"]
-        for forbidden in UNIX_FORBIDDEN_IN_WIN32:
-            assert forbidden not in cmd, f"Found Unix-only '{forbidden}' in win32 hook: {cmd}"
-        assert "python " in cmd or "python -m" in cmd
-
-    def test_unix_kiro_hook_preserved(self):
-        from services.hook_config_generator import generate_hook_telemetry_config
-
-        listing = MagicMock()
-        listing.event = "UserPromptSubmit"
-        cfg_default = generate_hook_telemetry_config(listing, "kiro")
-        cfg_linux = generate_hook_telemetry_config(listing, "kiro", platform="linux")
-        assert cfg_default == cfg_linux
-
-    def test_unix_kiro_stop_hook_preserved(self):
-        from services.hook_config_generator import generate_hook_telemetry_config
-
-        listing = MagicMock()
-        listing.event = "Stop"
-        cfg_default = generate_hook_telemetry_config(listing, "kiro")
-        cfg_linux = generate_hook_telemetry_config(listing, "kiro", platform="linux")
-        assert cfg_default == cfg_linux
-
-    def test_non_kiro_harnesses_unaffected(self):
-        from services.hook_config_generator import generate_hook_telemetry_config
-
-        listing = MagicMock()
-        listing.event = "PreToolUse"
-        cfg_default = generate_hook_telemetry_config(listing, "claude-code")
-        cfg_win32 = generate_hook_telemetry_config(listing, "claude-code", platform="win32")
-        assert cfg_default == cfg_win32
