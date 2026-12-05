@@ -45,7 +45,7 @@ curl -fsSL https://raw.githubusercontent.com/AgenticResourceRegistry/AgenticReso
 bash install-observal.sh --version 1.17.0
 ```
 
-Without a version selector, the installer defaults to the latest release. The shown invocation explicitly selects **1.17.0**; `/usr/local/bin` is the default installation directory. Use `--bin-dir` for a reviewed writable location.
+Without a version selector, the installer defaults to the latest release. The shown invocation explicitly selects **1.17.0**; `/usr/local/bin` is the default installation directory. Use `--bin-dir` for a reviewed writable location. With the pinned v1.17.0 installer shown above, create that directory first. The updated source installer adds automatic directory creation, using `sudo` only if needed; this behavior is not present in the v1.17.0-tagged script.
 
   </Tab>
   <Tab title="Windows">
