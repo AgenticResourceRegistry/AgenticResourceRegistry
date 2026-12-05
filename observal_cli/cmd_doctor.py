@@ -8,6 +8,7 @@
 # SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
 # SPDX-FileCopyrightText: 2026 EuanTop <euan@mail.bnu.edu.cn>
 # SPDX-FileCopyrightText: 2026 amogh-dongre <amoghdongre16@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """observal doctor: diagnose and patch harness settings for Observal session telemetry.
@@ -82,6 +83,40 @@ def _read_json_object(path: Path) -> dict:
     if not isinstance(data, dict):
         raise ValueError(f"{path} must contain a JSON object")
     return data
+
+
+# Every Observal hook command runs a module from this package. A bare "session_push" match is not
+# enough: Cursor and Codex keep one hooks.json shared by every tool, so another tool's hook named
+# session_push would be deleted by patch and cleanup. The module has to be the one the command
+# runs, either through "-m" or, for the Windows launcher, through "-c" code calling run_module;
+# a command that only mentions the package in its text belongs to someone else.
+_OBSERVAL_HOOK_RUN = re.compile(r"""(?:-m['"]?\s+['"]?|run_module\(['"])observal_cli\.hooks\.""")
+
+
+def _is_observal_push(handler: object) -> bool:
+    return isinstance(handler, dict) and bool(_OBSERVAL_HOOK_RUN.search(str(handler.get("command", ""))))
+
+
+def _without_observal_push(groups: list) -> tuple[list, int]:
+    """Codex matcher groups without Observal's handlers, and how many handlers were removed.
+
+    A group can hold another tool's handler beside ours, so only our handlers go, and a group
+    is dropped only when nothing else is left in it.
+    """
+    kept: list = []
+    removed = 0
+    for group in groups:
+        handlers = group.get("hooks") if isinstance(group, dict) else None
+        if not isinstance(handlers, list):
+            kept.append(group)
+            continue
+        others = [h for h in handlers if not _is_observal_push(h)]
+        removed += len(handlers) - len(others)
+        if len(others) == len(handlers):
+            kept.append(group)
+        elif others:
+            kept.append({**group, "hooks": others})
+    return kept, removed
 
 
 def _value(value):
@@ -1191,11 +1226,7 @@ def _cleanup_cursor(dry_run: bool) -> bool:
     for event, entries in list(hooks.items()):
         if not isinstance(entries, list):
             continue
-        cleaned = [
-            h
-            for h in entries
-            if "cursor_session_push" not in h.get("command", "") and "session_push" not in h.get("command", "")
-        ]
+        cleaned = [h for h in entries if not _is_observal_push(h)]
         if len(cleaned) < len(entries):
             removed_events.append(f"{event} ({len(entries) - len(cleaned)} removed)")
             if not dry_run:
@@ -1237,14 +1268,9 @@ def _cleanup_codex(dry_run: bool) -> bool:
     for event, groups in list(hooks.items()):
         if not isinstance(groups, list):
             continue
-        cleaned = [
-            g
-            for g in groups
-            if not isinstance(g, dict)
-            or not any("session_push" in h.get("command", "") for h in g.get("hooks", []) if isinstance(h, dict))
-        ]
-        if len(cleaned) < len(groups):
-            removed_events.append(f"{event} ({len(groups) - len(cleaned)} removed)")
+        cleaned, removed = _without_observal_push(groups)
+        if removed:
+            removed_events.append(f"{event} ({removed} removed)")
             if not dry_run:
                 if cleaned:
                     hooks[event] = cleaned
@@ -1631,12 +1657,7 @@ def _patch_cursor(dry_run: bool) -> bool:
     merged_hooks = existing_hooks.copy()
     for event, desired_entries in desired["hooks"].items():
         current = merged_hooks.get(event, [])
-        # Remove old Observal hooks
-        cleaned = [
-            h
-            for h in current
-            if "cursor_session_push" not in h.get("command", "") and "session_push" not in h.get("command", "")
-        ]
+        cleaned = [h for h in current if not _is_observal_push(h)]
         merged_hooks[event] = cleaned + desired_entries
 
     result = {"version": 1, "hooks": merged_hooks}
@@ -1774,13 +1795,7 @@ def _patch_codex(dry_run: bool) -> bool:
         merged_hooks = existing_hooks.copy()
         for event, desired_groups in desired["hooks"].items():
             current = merged_hooks.get(event, [])
-            # Remove old Observal hook groups
-            cleaned = [
-                g
-                for g in current
-                if not isinstance(g, dict)
-                or not any("session_push" in h.get("command", "") for h in g.get("hooks", []) if isinstance(h, dict))
-            ]
+            cleaned, _ = _without_observal_push(current)
             merged_hooks[event] = cleaned + desired_groups
 
         result = {"hooks": merged_hooks}
