@@ -949,6 +949,20 @@ def _copy_aside(path: Path, backup: Path) -> None:
         raise
 
 
+def _back_up(path: Path) -> Path:
+    """Copy the existing *path* aside under a timestamped sibling name and return that name.
+
+    Raises ConfigBackupError, and leaves *path* alone, when the copy cannot be made.
+    """
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = path.with_name(f"{path.name}.observal-backup-{stamp}")
+    try:
+        _copy_aside(path, backup)
+    except OSError as error:
+        raise ConfigBackupError(f"cannot back up {path} to {backup}") from error
+    return backup
+
+
 def _replace_config_text(path: Path, content: str, backups: dict[Path, Path | None] | None) -> None:
     """Write *content* to *path*, first copying a changed existing file aside.
 
@@ -970,13 +984,7 @@ def _replace_config_text(path: Path, content: str, backups: dict[Path, Path | No
             except OSError as error:
                 raise ConfigBackupError(f"cannot read {path} to back it up") from error
             if not unchanged:
-                stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-                backup = path.with_name(f"{path.name}.observal-backup-{stamp}")
-                try:
-                    _copy_aside(path, backup)
-                except OSError as error:
-                    raise ConfigBackupError(f"cannot back up {path} to {backup}") from error
-                backups[path] = backup
+                backups[path] = _back_up(path)
     _atomic_write_text(path, content)
 
 
@@ -2916,9 +2924,8 @@ def write_install_snippet(
         if dry_run:
             written.append((str(p), "would write"))
         else:
-            existed = p.exists()
-            tracked_write(p, pf["content"])
-            written.append((str(p), "updated" if existed else "created"))
+            status = tracked_write(p, pf["content"])
+            written.append((str(p), status))
 
     # ── Direct skill files ─────────────────────────
     for sf in snippet.get("skills") or []:
@@ -3259,7 +3266,12 @@ def _apply_agent_hooks(
             result=failure("write_agent_hooks"),
         )
     if plan.changed:
+        backup: Path | None = None
         try:
+            # An existing settings file may hold the user's own hooks and permissions, so it is
+            # copied aside like any other config this pull replaces. A new file has nothing to copy.
+            if plan.original is not None:
+                backup = _back_up(request.path)
             agent_hooks.write_settings(request.path, plan.data)
         except OSError as error:
             fail(
@@ -3271,7 +3283,8 @@ def _apply_agent_hooks(
                 detail=repr(error),
                 result=failure("write_agent_hooks"),
             )
-        written.append((str(request.path), "created" if plan.original is None else "updated"))
+        status = "created" if plan.original is None else "updated"
+        written.append((str(request.path), f"{status}, backup {backup}" if backup else status))
     return plan
 
 

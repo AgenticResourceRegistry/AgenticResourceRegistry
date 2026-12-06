@@ -13,6 +13,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -240,3 +241,86 @@ def test_the_backup_name_stays_out_of_harness_globs(tmp_path: Path):
 
     assert list(tmp_path.glob("*.json")) == [path]
     assert len(backups_of(path)) == 1
+
+
+def _pull_prompt(tmp_path: Path) -> list[tuple[str, str]]:
+    adapter = MagicMock()
+    adapter.reports_sessions_outside_pull.return_value = False
+    written, failed = cmd_pull.write_install_snippet(
+        {"prompt_files": [{"path": ".github/prompts/a.prompt.md", "content": "new\n"}]},
+        harness="cursor",
+        adapter=adapter,
+        target_dir=tmp_path,
+        agent_id="agent-uuid",
+        is_user_scope=False,
+        dry_run=False,
+    )
+    assert failed == []
+    return written
+
+
+def test_pull_reports_the_backup_of_a_prompt_file_it_replaces(tmp_path: Path):
+    prompt = tmp_path / ".github" / "prompts" / "a.prompt.md"
+    prompt.parent.mkdir(parents=True)
+    prompt.write_text("old\n", encoding="utf-8")
+
+    [(path, status)] = _pull_prompt(tmp_path)
+
+    [backup] = backups_of(prompt)
+    assert path == str(prompt)
+    assert status == f"updated, backup {backup}"
+    assert backup.read_text(encoding="utf-8") == "old\n"
+
+
+def test_pull_reports_a_new_prompt_file_as_created_without_a_backup(tmp_path: Path):
+    prompt = tmp_path / ".github" / "prompts" / "a.prompt.md"
+
+    assert _pull_prompt(tmp_path) == [(str(prompt), "created")]
+
+    assert backups_of(prompt) == []
+
+
+def _hook_request(path: Path, original: dict | None, data: dict) -> SimpleNamespace:
+    """What _apply_agent_hooks needs from a request: the settings path and a plan to write."""
+    plan = SimpleNamespace(changed=True, original=original, data=data)
+    return SimpleNamespace(path=path, plan=lambda: plan)
+
+
+def test_claude_code_settings_are_backed_up_before_the_hooks_replace_them(tmp_path: Path):
+    settings = tmp_path / "settings.json"
+    before = '{"permissions": {"allow": ["Bash(ls)"]}}\n'
+    settings.write_text(before, encoding="utf-8")
+    written: list[tuple[str, str]] = []
+
+    cmd_pull._apply_agent_hooks(_hook_request(settings, json.loads(before), {"hooks": {}}), written, [])
+
+    [backup] = backups_of(settings)
+    assert written == [(str(settings), f"updated, backup {backup}")]
+    assert backup.read_text(encoding="utf-8") == before
+    assert json.loads(settings.read_text(encoding="utf-8")) == {"hooks": {}}
+
+
+def test_new_claude_code_settings_get_no_backup(tmp_path: Path):
+    settings = tmp_path / "settings.json"
+    written: list[tuple[str, str]] = []
+
+    cmd_pull._apply_agent_hooks(_hook_request(settings, None, {"hooks": {}}), written, [])
+
+    assert written == [(str(settings), "created")]
+    assert backups_of(settings) == []
+
+
+def test_a_failed_settings_backup_leaves_the_settings_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    settings = tmp_path / "settings.json"
+    before = '{"permissions": {}}\n'
+    settings.write_text(before, encoding="utf-8")
+
+    def refuse(path: Path, backup: Path) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cmd_pull, "_copy_aside", refuse)
+
+    with pytest.raises(CliError):
+        cmd_pull._apply_agent_hooks(_hook_request(settings, json.loads(before), {"hooks": {}}), [], [])
+
+    assert settings.read_text(encoding="utf-8") == before
