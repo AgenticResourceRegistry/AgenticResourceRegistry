@@ -1141,7 +1141,11 @@ def server_versions(
     backups = list_backups()
     backup_versions = {}
     for item in backups:
-        version_key = item["name"].split("-")[0].removeprefix("v")
+        if not item.get("has_pg", True):
+            continue
+        # Strip only the trailing timestamp so prerelease versions such as
+        # ``1.5.0-rc1`` keep their full version as the key.
+        version_key = item["name"].removeprefix("v").rsplit("-", 1)[0]
         backup_versions.setdefault(version_key, item)
     versions = []
     for version in ([current] if current != "unknown" else []) + available[:10]:
