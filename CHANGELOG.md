@@ -72,6 +72,7 @@ All notable changes to this project will be documented in this file.
 
 ### Documentation
 
+- document the `observal inbox list` action-required toggle correctly
 - correct the live log viewer command to `observal ops logs`
 - correct stale Next.js references and the removed API URL env var after the Vite migration
 - clear the remaining Next.js references in the Terraform variables, CI job headers, and nginx config
