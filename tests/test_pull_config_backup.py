@@ -10,16 +10,15 @@ user's previous config with no way back.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+import os
+import sys
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from observal_cli import cmd_pull
 from observal_cli.errors import CliError
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def backups_of(path: Path) -> list[Path]:
@@ -37,7 +36,7 @@ def backups_of(path: Path) -> list[Path]:
 def test_a_merge_backs_up_the_file_it_changes(tmp_path: Path, name: str, before: str, content: dict):
     path = tmp_path / name
     path.write_text(before, encoding="utf-8")
-    backups: dict[Path, Path] = {}
+    backups: dict[Path, Path | None] = {}
 
     assert cmd_pull._write_file(path, content, merge_mcp=True, backups=backups) == "merged"
 
@@ -51,7 +50,7 @@ def test_a_merge_backs_up_the_file_it_changes(tmp_path: Path, name: str, before:
 def test_an_overwrite_backs_up_the_file_it_replaces(tmp_path: Path, content: str | dict):
     path = tmp_path / "agent.json"
     path.write_text("old text\n", encoding="utf-8")
-    backups: dict[Path, Path] = {}
+    backups: dict[Path, Path | None] = {}
 
     assert cmd_pull._write_file(path, content, backups=backups) == "updated"
 
@@ -60,11 +59,33 @@ def test_an_overwrite_backs_up_the_file_it_replaces(tmp_path: Path, content: str
 
 def test_a_new_file_gets_no_backup(tmp_path: Path):
     path = tmp_path / "mcp.json"
-    backups: dict[Path, Path] = {}
+    backups: dict[Path, Path | None] = {}
 
     assert cmd_pull._write_file(path, {"mcpServers": {}}, merge_mcp=True, backups=backups) == "created"
 
-    assert backups == {}
+    assert backups == {path: None}
+    assert backups_of(path) == []
+
+
+def test_a_file_this_pull_created_is_not_backed_up_when_changed_again(tmp_path: Path):
+    # The second snippet would otherwise back up Observal's own output from the first.
+    path = tmp_path / "settings.json"
+    backups: dict[Path, Path | None] = {}
+
+    cmd_pull._write_file(path, {"mcpServers": {"a": {"command": "a"}}}, merge_mcp=True, backups=backups)
+    cmd_pull._write_file(path, {"hooks": {"Stop": [{"command": "b"}]}}, merge_mcp=True, backups=backups)
+
+    assert backups_of(path) == []
+
+
+def test_an_unchanged_file_with_windows_newlines_gets_no_backup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # On Windows the text-mode write turns each newline into CRLF, so that is what "unchanged" means.
+    path = tmp_path / "rules.md"
+    path.write_bytes(b"line one\r\nline two\r\n")
+    monkeypatch.setattr(os, "linesep", "\r\n")
+
+    cmd_pull._replace_config_text(path, "line one\nline two\n", {})
+
     assert backups_of(path) == []
 
 
@@ -72,7 +93,7 @@ def test_an_unchanged_file_gets_no_backup(tmp_path: Path):
     # Pulling the same agent again rewrites the same bytes; a copy per pull would only be clutter.
     path = tmp_path / "rules.md"
     path.write_text("same\n", encoding="utf-8")
-    backups: dict[Path, Path] = {}
+    backups: dict[Path, Path | None] = {}
 
     cmd_pull._write_file(path, "same\n", backups=backups)
 
@@ -83,7 +104,7 @@ def test_a_file_written_twice_in_one_pull_is_backed_up_once(tmp_path: Path):
     # Claude Code's settings.json takes both MCP servers and hooks; the backup must be the user's file.
     path = tmp_path / "settings.json"
     path.write_text('{"theme": "dark"}\n', encoding="utf-8")
-    backups: dict[Path, Path] = {}
+    backups: dict[Path, Path | None] = {}
 
     cmd_pull._write_file(path, {"mcpServers": {"a": {"command": "a"}}}, merge_mcp=True, backups=backups)
     cmd_pull._write_file(path, {"hooks": {"Stop": [{"command": "b"}]}}, merge_mcp=True, backups=backups)
@@ -100,7 +121,7 @@ def test_a_failed_backup_stops_the_pull_and_leaves_the_file_alone(tmp_path: Path
     def no_space(_source, _target):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(cmd_pull.shutil, "copy2", no_space)
+    monkeypatch.setattr(cmd_pull.shutil, "copyfileobj", no_space)
 
     with pytest.raises(CliError) as caught:
         cmd_pull._write_file_checked(path, {"mcpServers": {"new": {}}}, merge_mcp=True, backups={})
@@ -109,6 +130,57 @@ def test_a_failed_backup_stops_the_pull_and_leaves_the_file_alone(tmp_path: Path
 
     assert path.read_text(encoding="utf-8") == before
     assert backups_of(path) == []
+
+
+def test_an_unreadable_config_stops_the_pull_before_any_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    path = tmp_path / "mcp.json"
+    path.write_text("{}\n", encoding="utf-8")
+    real_read_bytes = Path.read_bytes
+
+    def unreadable(self):
+        if self == path:
+            raise PermissionError(13, "Permission denied")
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", unreadable)
+
+    with pytest.raises(cmd_pull.ConfigBackupError, match="cannot read"):
+        cmd_pull._replace_config_text(path, "[]\n", {})
+
+    assert path.read_text(encoding="utf-8") == "{}\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_the_backup_is_private_while_it_is_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # shutil.copy2 wrote the content under the umask and fixed the mode afterwards, so a 0600
+    # config holding tokens was briefly readable by other users through its backup.
+    path = tmp_path / "mcp.json"
+    path.write_text('{"mcpServers": {"a": {"env": {"TOKEN": "secret"}}}}\n', encoding="utf-8")
+    path.chmod(0o600)
+    modes: list[int] = []
+    real_copy = cmd_pull.shutil.copyfileobj
+
+    def watch(source, target):
+        modes.append(os.fstat(target.fileno()).st_mode & 0o777)
+        real_copy(source, target)
+
+    monkeypatch.setattr(cmd_pull.shutil, "copyfileobj", watch)
+
+    cmd_pull._replace_config_text(path, "{}\n", {})
+
+    assert modes == [0o600]
+
+
+def test_the_backup_never_reuses_a_file_already_at_its_path(tmp_path: Path):
+    path = tmp_path / "mcp.json"
+    path.write_text("{}\n", encoding="utf-8")
+    squatter = tmp_path / "mcp.json.observal-backup-x"
+    squatter.write_text("not ours\n", encoding="utf-8")
+
+    with pytest.raises(FileExistsError):
+        cmd_pull._copy_aside(path, squatter)
+
+    assert squatter.read_text(encoding="utf-8") == "not ours\n"
 
 
 def test_the_backup_keeps_the_original_permissions(tmp_path: Path):

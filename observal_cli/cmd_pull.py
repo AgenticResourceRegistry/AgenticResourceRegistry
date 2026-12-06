@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import shutil
@@ -930,28 +931,52 @@ class ConfigBackupError(OSError):
     """The existing config could not be copied aside, so it was not changed."""
 
 
-def _replace_config_text(path: Path, content: str, backups: dict[Path, Path] | None) -> None:
+def _copy_aside(path: Path, backup: Path) -> None:
+    """Copy *path* to a new *backup* that only its owner can read until the copy is complete.
+
+    ``shutil.copy2`` writes the content under the default umask and applies the original's
+    mode afterwards, so a 0600 config holding tokens is briefly readable by other users.
+    Creating the file exclusively at 0600 closes that window, and refuses to follow or reuse
+    anything already at the backup path.
+    """
+    fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        with os.fdopen(fd, "wb") as target, path.open("rb") as source:
+            shutil.copyfileobj(source, target)
+        shutil.copystat(path, backup)
+    except BaseException:
+        backup.unlink(missing_ok=True)
+        raise
+
+
+def _replace_config_text(path: Path, content: str, backups: dict[Path, Path | None] | None) -> None:
     """Write *content* to *path*, first copying a changed existing file aside.
 
     The copy sits next to the original with a timestamp suffix, so a bad merge or an
     overwrite can be undone by hand. The suffix keeps the copy out of harness globs such
     as ``*.json`` or ``*.md``. A file that would not change is not copied, and a file is
-    copied only once per pull even when several snippets write to it.
+    copied only once per pull even when several snippets write to it. A file this pull
+    creates is recorded with no backup, so a later snippet's change does not copy
+    Observal's own output.
     """
-    if backups is not None and path not in backups and path.exists():
-        try:
-            unchanged = path.read_bytes() == content.encode("utf-8")
-        except OSError as error:
-            raise ConfigBackupError(f"cannot read {path} to back it up") from error
-        if not unchanged:
-            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-            backup = path.with_name(f"{path.name}.observal-backup-{stamp}")
+    if backups is not None and path not in backups:
+        if not path.exists():
+            backups[path] = None
+        else:
+            # Text mode writes os.linesep for each newline, so compare against those bytes.
+            expected = content.replace("\n", os.linesep).encode("utf-8")
             try:
-                shutil.copy2(path, backup)
+                unchanged = path.read_bytes() == expected
             except OSError as error:
-                backup.unlink(missing_ok=True)
-                raise ConfigBackupError(f"cannot back up {path} to {backup}") from error
-            backups[path] = backup
+                raise ConfigBackupError(f"cannot read {path} to back it up") from error
+            if not unchanged:
+                stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+                backup = path.with_name(f"{path.name}.observal-backup-{stamp}")
+                try:
+                    _copy_aside(path, backup)
+                except OSError as error:
+                    raise ConfigBackupError(f"cannot back up {path} to {backup}") from error
+                backups[path] = backup
     _atomic_write_text(path, content)
 
 
@@ -989,7 +1014,7 @@ def _merge_yaml_config(
     *,
     existed: bool,
     merge: bool,
-    backups: dict[Path, Path] | None = None,
+    backups: dict[Path, Path | None] | None = None,
 ) -> str:
     """Write a YAML config, merging one section into the file already on disk.
 
@@ -1031,7 +1056,7 @@ def _merge_yaml_config(
 
 
 def _write_file(
-    path: Path, content: str | dict, *, merge_mcp: bool = False, backups: dict[Path, Path] | None = None
+    path: Path, content: str | dict, *, merge_mcp: bool = False, backups: dict[Path, Path | None] | None = None
 ) -> str:
     """Write content to a file path, creating parent dirs as needed.
 
@@ -1094,7 +1119,7 @@ def _write_file(
 
 
 def _write_file_checked(
-    path: Path, content: str | dict, *, merge_mcp: bool = False, backups: dict[Path, Path] | None = None
+    path: Path, content: str | dict, *, merge_mcp: bool = False, backups: dict[Path, Path | None] | None = None
 ) -> str:
     try:
         return _write_file(path, content, merge_mcp=merge_mcp, backups=backups)
@@ -2603,7 +2628,7 @@ def write_install_snippet(
     """
     _preflight_project_mcp_config(snippet, harness=harness, is_user_scope=is_user_scope)
     written: list[tuple[str, str]] = []  # (path, status)
-    backups: dict[Path, Path] = {}
+    backups: dict[Path, Path | None] = {}
 
     def tracked_write(path: Path, content: str | dict, *, merge_mcp: bool = False) -> str:
         try:
