@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for the Codex trace-viewer parser and ingest classifier."""
@@ -143,6 +144,46 @@ def test_trace_view_shows_each_typed_prompt_once():
     prompts = [event for event in parse_raw_events(rows) if event["event_name"] == "hook_userpromptsubmit"]
 
     assert [event["attributes"]["tool_input"] for event in prompts] == ["run the tests before saying it's done"]
+
+
+def _event_message(text: str) -> dict:
+    return {"type": "event_msg", "payload": {"type": "user_message", "message": text}}
+
+
+def _trace_prompts(*lines: dict) -> list[str]:
+    rows = [{"raw_line": json.dumps(line), "harness": "codex"} for line in lines]
+    return [
+        event["attributes"]["tool_input"]
+        for event in parse_raw_events(rows)
+        if event["event_name"] == "hook_userpromptsubmit"
+    ]
+
+
+def test_trace_view_shows_a_prompt_recorded_only_as_an_event():
+    # Issue #2217: with no response_item to pair with, the event is the only record of the prompt.
+    assert _trace_prompts(_event_message("explain the retry policy")) == ["explain the retry policy"]
+
+
+def test_trace_view_shows_an_echo_once_whichever_side_comes_first():
+    assert _trace_prompts(ECHO, PROMPT) == ["run the tests before saying it's done"]
+
+
+def test_trace_view_keeps_the_same_event_only_prompt_in_separate_turns():
+    turn = {"type": "turn_context", "payload": {}}
+    prompt = _event_message("try again")
+
+    assert _trace_prompts(prompt, turn, prompt) == ["try again", "try again"]
+
+
+def test_trace_view_keeps_an_unpaired_prompt_beside_a_paired_one():
+    assert _trace_prompts(PROMPT, ECHO, _event_message("now commit it")) == [
+        "run the tests before saying it's done",
+        "now commit it",
+    ]
+
+
+def test_event_only_injected_context_is_not_a_prompt():
+    assert _trace_prompts(_event_message("<environment_context>...</environment_context>")) == []
 
 
 def test_prompt_preview_skips_injected_context_blocks():

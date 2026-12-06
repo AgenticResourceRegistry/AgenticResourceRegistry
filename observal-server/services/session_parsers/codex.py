@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Tanvi Reddy <reddyplayer22@gmail.com>
 # SPDX-FileCopyrightText: 2026 RAWx18 <rawx18.dev@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Codex CLI JSONL session parser (READ path).
@@ -49,8 +50,8 @@ def user_prompt_text(payload: dict) -> str | None:
     """The text the user typed in a Codex ``response_item`` message, or None.
 
     Codex writes user turns as ``response_item`` messages with role ``user``.
-    Some versions also record ``event_msg`` ``user_message`` echoes. Insight
-    converters correlate both forms and retain event-only prompts when needed.
+    Some versions also record ``event_msg`` ``user_message`` echoes. The trace
+    parser and the insight converters pair both forms and keep event-only prompts.
     """
     if payload.get("role") != "user":
         return None
@@ -66,18 +67,15 @@ def user_prompt_text(payload: dict) -> str | None:
 def parse_rows(rows: list[dict]) -> list[dict]:
     """Parse raw_line Codex JSONL rows into normalized frontend events."""
     events: list[dict] = []
+    lines = [load_line(row.get("raw_line", "")) if row.get("raw_line") else None for row in rows]
+    entries = [parsed for parsed in lines if parsed is not None]
+    echo_ids = {id(entries[index]) for index in _message_echoes(entries)}
 
-    for row in rows:
-        raw_line = row.get("raw_line", "")
+    for row, parsed in zip(rows, lines, strict=True):
         ingested_at = row.get("ingested_at", "")
         row_ts = row.get("timestamp", "")
         harness = row.get("harness", "codex")
 
-        if not raw_line:
-            events.append(basic_event(row))
-            continue
-
-        parsed = load_line(raw_line)
         if parsed is None:
             events.append(basic_event(row))
             continue
@@ -86,7 +84,7 @@ def parse_rows(rows: list[dict]) -> list[dict]:
         line_type = parsed.get("type", "")
 
         if line_type == "event_msg":
-            _handle_event_msg(parsed, ts, harness, events)
+            _handle_event_msg(parsed, ts, harness, events, echo=id(parsed) in echo_ids)
         elif line_type == "response_item":
             _handle_response_item(parsed, ts, harness, events)
         elif line_type in ("session_meta", "turn_context"):
@@ -113,14 +111,27 @@ def parse_rows(rows: list[dict]) -> list[dict]:
     return events
 
 
-def _handle_event_msg(parsed: dict, ts: str, harness: str, events: list[dict]) -> None:
+def _handle_event_msg(parsed: dict, ts: str, harness: str, events: list[dict], *, echo: bool = False) -> None:
     payload = parsed.get("payload", {})
     if not isinstance(payload, dict):
         return
     payload_type = payload.get("type", "")
+    identity = None if echo else _message_identity(parsed)
 
-    if payload_type == "user_message":
-        # Echo of a response_item user message, which carries the prompt.
+    if payload_type == "user_message" and identity is not None:
+        # Some sessions record a prompt only as this event, with no response_item to carry it.
+        prompt = identity[1]
+        events.append(
+            {
+                "timestamp": ts,
+                "event_name": "hook_userpromptsubmit",
+                "body": prompt[:200],
+                "attributes": {"tool_input": prompt},
+                "service_name": harness,
+            }
+        )
+    elif payload_type == "user_message":
+        # An echo of a response_item user message, or injected context: the response_item shows the prompt.
         events.append(
             {
                 "timestamp": ts,
@@ -434,6 +445,12 @@ def _message_identity(entry: dict) -> tuple[str, str, str] | None:
 
 def _without_message_echoes(entries: list[dict]) -> list[dict]:
     """Prefer response items over neighboring event echoes, not global text deduplication."""
+    omitted = _message_echoes(entries)
+    return [entry for index, entry in enumerate(entries) if index not in omitted]
+
+
+def _message_echoes(entries: list[dict]) -> set[int]:
+    """Indices of event messages that repeat a neighboring response item."""
     omitted: set[int] = set()
     previous: tuple[int, tuple[str, str, str]] | None = None
     for index, entry in enumerate(entries):
@@ -453,7 +470,7 @@ def _without_message_echoes(entries: list[dict]) -> list[dict]:
         elif entry.get("type") == "response_item":
             # Tools and non-message response items separate model inputs/outputs.
             previous = None
-    return [entry for index, entry in enumerate(entries) if index not in omitted]
+    return omitted
 
 
 def _tool_error(payload: dict, text: str) -> bool:
