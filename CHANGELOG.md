@@ -37,6 +37,7 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 
+- raise the server's transitive filelock minimum to 4.3.3 and refresh its lockfile to address local locking advisories
 - remove shell command construction from Kiro end-to-end tests
 - add JWT algorithm agility, file-backed credentials, secure package bindings, signed release tags, verification guidance, and a security assurance case
 
