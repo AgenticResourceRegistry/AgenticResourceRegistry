@@ -7,7 +7,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter, useLocation } from "@tanstack/react-router";
-import { auth, setUserRole, getUserRole, clearSession, refreshAccessTokenWithReason, refreshIsForAnotherAccount } from "@/lib/api";
+import { auth, setUserRole, getUserRole, getAccessToken, getRefreshToken, clearSession, refreshAccessTokenWithReason, refreshIsForAnotherAccount } from "@/lib/api";
 import { currentPathAsNext } from "@/lib/safe-next";
 
 function isNetworkError(err: unknown): boolean {
@@ -21,13 +21,13 @@ function subscribe(cb: () => void) {
 
 function getAuthSnapshot() {
   if (typeof window === "undefined") return "";
-  const key = sessionStorage.getItem("observal_access_token");
+  const key = getAccessToken();
   const role = getUserRole();
   if (key) return role || "pending";
   // No access token in sessionStorage, but refresh token may exist (new tab scenario).
   // Mark as "refreshing" so the guard attempts a silent refresh before redirecting.
   // A refresh token for another account is not this tab's to use: treat the tab as signed out.
-  const hasRefresh = !!localStorage.getItem("observal_refresh_token") && !refreshIsForAnotherAccount();
+  const hasRefresh = !!getRefreshToken() && !refreshIsForAnotherAccount();
   return hasRefresh ? "refreshing" : "";
 }
 

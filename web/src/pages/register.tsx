@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, ShieldCheck, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
-import { auth, setTokens, setUserRole, setUserName, setUserEmail, setUserUsername, setUserAvatar } from "@/lib/api";
+import { auth, getAccessToken, setTokens, setUserRole, setUserName, setUserEmail, setUserUsername, setUserAvatar } from "@/lib/api";
 import { safeNext } from "@/lib/safe-next";
 import { isValidNamespace } from "@/lib/registry-name";
 import { useDeploymentConfig } from "@/hooks/use-deployment-config";
@@ -32,9 +32,7 @@ function RegisterContent() {
   const { selfRegistrationEnabled, ssoOnly, brandingAppName, brandingLogo, brandingWordmark, loading: configLoading } = useDeploymentConfig();
   // Signed-in visitors are redirected by the effect below; rendering nothing in
   // the meantime avoids flashing the form at someone who cannot use it.
-  const [alreadyAuthed] = useState(
-    () => typeof window !== "undefined" && !!sessionStorage.getItem("observal_access_token"),
-  );
+  const [alreadyAuthed] = useState(() => !!getAccessToken());
   const appName = brandingAppName || DEFAULT_REGISTRY_NAME;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -52,7 +50,7 @@ function RegisterContent() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const hasToken = !!sessionStorage.getItem("observal_access_token");
+    const hasToken = !!getAccessToken();
     // Already signed in: honor a shared-link `next` instead of always going home.
     if (hasToken) window.location.replace(safeNext(searchParams.next));
   }, [router, searchParams.next]);
