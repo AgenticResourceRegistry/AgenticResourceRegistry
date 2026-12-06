@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Hari Srinivasan <harisrini21@gmail.com>
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
 # SPDX-FileCopyrightText: 2026 Kaushik <kaushikrjpm10@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
@@ -751,7 +752,6 @@ class TestInstallSkill:
         commit = AsyncMock()
         monkeypatch.setattr(skill, "resolve_visible_listing", AsyncMock(return_value=listing))
         monkeypatch.setattr(skill, "commit_or_name_conflict", commit)
-        monkeypatch.setattr("api.routes.config.derive_endpoints", AsyncMock(return_value={"api": "https://api.test"}))
         monkeypatch.setattr(
             "services.skill_config_generator.generate_skill_config",
             Mock(return_value={"skill": {"name": "review"}}),
@@ -810,11 +810,9 @@ class TestInstallSkill:
         resolve = AsyncMock(return_value=listing)
         events = []
         commit = AsyncMock(side_effect=lambda *args: events.append("commit"))
-        derive = AsyncMock(side_effect=lambda request: events.append("derive") or {"api": "https://api.test"})
         generate = Mock(side_effect=lambda *args, **kwargs: events.append("generate") or {"skill": {"ok": True}})
         monkeypatch.setattr(skill, "resolve_visible_listing", resolve)
         monkeypatch.setattr(skill, "commit_or_name_conflict", commit)
-        monkeypatch.setattr("api.routes.config.derive_endpoints", derive)
         monkeypatch.setattr("services.skill_config_generator.generate_skill_config", generate)
         request = MagicMock(name="request")
         install = SkillInstallRequest(harness="pi", scope="user", local_name="local-review", version="1.0.0")
@@ -845,13 +843,11 @@ class TestInstallSkill:
         # The download is counted against the version that was installed.
         assert override.download_count == 1
         assert listing.latest_version.download_count == 7
-        assert events == ["derive", "generate", "commit"]
+        assert events == ["generate", "commit"]
         commit.assert_awaited_once_with(db, "skill")
-        derive.assert_awaited_once_with(request)
         generate.assert_called_once_with(
             listing,
             "pi",
-            server_url="https://api.test",
             scope="user",
             version_override=override,
             local_name="local-review",
@@ -864,7 +860,6 @@ class TestInstallSkill:
         resolve = AsyncMock(return_value=listing)
         monkeypatch.setattr(skill, "resolve_visible_listing", resolve)
         monkeypatch.setattr(skill, "commit_or_name_conflict", AsyncMock())
-        monkeypatch.setattr("api.routes.config.derive_endpoints", AsyncMock(return_value={"api": "https://api.test"}))
         generate = Mock(return_value={"skill": {"name": "review"}})
         monkeypatch.setattr("services.skill_config_generator.generate_skill_config", generate)
 
@@ -920,7 +915,6 @@ class TestInstallSkill:
         db.execute.return_value = _result(previous)
         monkeypatch.setattr(skill, "resolve_visible_listing", AsyncMock(return_value=listing))
         monkeypatch.setattr(skill, "commit_or_name_conflict", AsyncMock())
-        monkeypatch.setattr("api.routes.config.derive_endpoints", AsyncMock(return_value={"api": "https://api.test"}))
         config = Mock(return_value={"skill": {"version": "1.0.0"}})
         monkeypatch.setattr("services.skill_config_generator.generate_skill_config", config)
 
@@ -963,7 +957,6 @@ class TestInstallSkill:
         monkeypatch.setattr(skill, "resolve_visible_listing", AsyncMock(return_value=listing))
         commit = AsyncMock()
         monkeypatch.setattr(skill, "commit_or_name_conflict", commit)
-        monkeypatch.setattr("api.routes.config.derive_endpoints", AsyncMock(return_value={"api": "https://api.test"}))
         generate = Mock(side_effect=ValueError("unsupported harness"))
         monkeypatch.setattr("services.skill_config_generator.generate_skill_config", generate)
 
@@ -988,7 +981,6 @@ class TestInstallSkill:
         monkeypatch.setattr(skill, "resolve_visible_listing", AsyncMock(return_value=listing))
         commit = AsyncMock()
         monkeypatch.setattr(skill, "commit_or_name_conflict", commit)
-        monkeypatch.setattr("api.routes.config.derive_endpoints", AsyncMock(return_value={"api": "https://api.test"}))
         monkeypatch.setattr("services.skill_config_generator.generate_skill_config", Mock(return_value={"skill": {}}))
         monkeypatch.setattr("services.agent_lock.content_digest", Mock(side_effect=ValueError("bad digest")))
 
@@ -1005,9 +997,7 @@ class TestInstallSkill:
         listing = _listing()
         monkeypatch.setattr(skill, "resolve_visible_listing", AsyncMock(return_value=listing))
         monkeypatch.setattr(skill, "commit_or_name_conflict", AsyncMock(side_effect=RuntimeError("commit failed")))
-        derive = AsyncMock(return_value={"api": "https://api.test"})
         generated = Mock(return_value={"skill": {"ok": True}})
-        monkeypatch.setattr("api.routes.config.derive_endpoints", derive)
         monkeypatch.setattr("services.skill_config_generator.generate_skill_config", generated)
 
         with pytest.raises(RuntimeError, match="commit failed"):
@@ -1019,7 +1009,6 @@ class TestInstallSkill:
                 _user(),
             )
 
-        derive.assert_awaited_once()
         generated.assert_called_once()
 
 

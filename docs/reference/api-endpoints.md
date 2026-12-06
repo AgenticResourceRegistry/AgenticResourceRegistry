@@ -4,6 +4,7 @@
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
 # SPDX-FileCopyrightText: 2026 Lokesh <lokeshselvam7025@gmail.com>
 # SPDX-FileCopyrightText: 2026 VishnuM049 <vishnu.muthiah04@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 title: "API endpoints"
 ---
@@ -186,11 +187,13 @@ Session record identity is scoped by project, user, harness, session ID, and sou
 
 Final session requests can include `session_hash` and `hashed_line_count`. The response includes `integrity_ok`, `server_hash`, and `repair_from_line`. A failed audit rewinds the durable checkpoint to the first affected range; the exporter then replays that range idempotently. Hashing and canonical manifest scans occur only for final/audit requests, not incremental ingest.
 
-## Telemetry hooks
+## Telemetry
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/telemetry/hooks` | Ingest lifecycle hook events (used by Kiro shell hooks) |
+| `GET` | `/telemetry/status` | Event counts from the last 60 minutes (admin) |
+
+Sessions arrive through `POST /ingest/session`. The old `POST /telemetry/hooks` endpoint was removed with the legacy hook pipeline.
 
 ## Alerts
 
