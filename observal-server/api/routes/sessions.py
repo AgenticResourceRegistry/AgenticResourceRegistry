@@ -484,15 +484,16 @@ async def get_session(
     max_offset = max(source_offsets) if source_offsets else (after_offset or 0)
 
     # Parse raw events through the session parser for rich rendering
-    from services.session_parsers import pairing_context_rows, parse_raw_events
+    from services.session_parsers import pairing_context_windows, pairing_state_known, parse_raw_events
 
-    # An incremental read starts mid-transcript. A parser that pairs lines (a Codex prompt
-    # and its echo) gets the rows just before the cursor, so a pair split across two reads
-    # is not shown twice. Reached only when there are new rows, so an empty poll costs no extra query.
-    context_rows = pairing_context_rows(harness) if after_offset is not None else 0
-    if context_rows:
-        context_params = {**params, "param_context_rows": str(context_rows)}
-        context = await _ch_json(
+    # An incremental read starts mid-transcript. A parser that pairs lines (a Codex prompt and its
+    # echo) gets the rows before the cursor, back to a line that resets pairing or to the start of
+    # the session, so a pair split across two reads is neither shown twice nor wrongly joined to an
+    # older prompt. Reached only when there are new rows, so an empty poll costs no extra query.
+    context: list[dict] = []
+    for window in pairing_context_windows(harness) if after_offset is not None else ():
+        context_params = {**params, "param_context_rows": str(window)}
+        fetched = await _ch_json(
             "SELECT line_offset, raw_line, harness FROM session_events FINAL "
             "WHERE session_id = {sid:String} AND "
             + identity_filter
@@ -500,9 +501,10 @@ async def get_session(
             "ORDER BY line_offset DESC LIMIT {context_rows:UInt32}",
             context_params,
         )
-        events = parse_raw_events(rows, context=context[::-1])
-    else:
-        events = parse_raw_events(rows)
+        context = fetched[::-1]
+        if pairing_state_known(harness, context, window):
+            break
+    events = parse_raw_events(rows, context=context) if context else parse_raw_events(rows)
 
     # sub_rows_all was fetched concurrently above alongside the main query.
     # Each subagent's first row carries parent_uuid pointing at the Agent

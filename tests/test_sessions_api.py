@@ -670,6 +670,51 @@ async def test_incremental_codex_read_pairs_a_new_echo_with_the_prompt_before_th
     assert (params["param_offset"], params["param_context_rows"]) == ("10", "20")
 
 
+def _codex_store(monkeypatch, stored: list[dict], cursor: int):
+    """A fake ClickHouse that honours the context query's LIMIT, so a window that is too short shows."""
+    identity = {"project_id": "project-a", "user_id": str(USER_ID), "harness": "codex"}
+    new_rows = [row for row in stored if row["line_offset"] > cursor]
+    calls = []
+
+    async def query(sql, params):
+        if sql.startswith("SELECT project_id, user_id, harness"):
+            return [identity]
+        if "param_context_rows" in params:
+            calls.append(params)
+            before = [row for row in stored if row["line_offset"] <= cursor]
+            return before[::-1][: int(params["param_context_rows"])]
+        if sql.startswith("SELECT line_offset, timestamp"):
+            return new_rows
+        return []
+
+    return query, calls
+
+
+def _stored_line(offset: int, line: dict) -> dict:
+    return {"line_offset": offset, "harness": "codex", "raw_line": json.dumps(line)}
+
+
+@pytest.mark.asyncio
+async def test_incremental_codex_read_widens_its_context_until_pairing_state_is_known(monkeypatch):
+    echo = {"type": "event_msg", "payload": {"type": "user_message", "message": "fix it"}}
+    prompt = {
+        "type": "response_item",
+        "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "fix it"}]},
+    }
+    token = {"type": "event_msg", "payload": {"type": "token_count", "info": {}}}
+    # An old prompt and its echo, 19 token rows, then a new prompt with the same text. The last 20
+    # rows before the cursor start at the old response item, which would wrongly swallow the new echo.
+    lines = [echo, prompt, *[token] * 19, echo]
+    stored = [_stored_line(offset, line) for offset, line in enumerate(lines)]
+    query, calls = _codex_store(monkeypatch, stored, cursor=len(lines) - 2)
+    monkeypatch.setattr(sessions, "_ch_json", AsyncMock(side_effect=query))
+
+    result = await sessions.get_session("session", after_offset=len(lines) - 2, current_user=_user())
+
+    assert [e["body"] for e in result["events"] if e["event_name"] == "hook_userpromptsubmit"] == ["fix it"]
+    assert [c["param_context_rows"] for c in calls if "param_context_rows" in c] == ["20", "200"]
+
+
 @pytest.mark.asyncio
 async def test_an_empty_incremental_codex_poll_asks_for_no_context(monkeypatch):
     identity = {"project_id": "project-a", "user_id": str(USER_ID), "harness": "codex"}

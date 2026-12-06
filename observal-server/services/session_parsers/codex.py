@@ -67,7 +67,8 @@ def user_prompt_text(payload: dict) -> str | None:
 def parse_rows(rows: list[dict], context: list[dict] | None = None) -> list[dict]:
     """Parse raw_line Codex JSONL rows into normalized frontend events.
 
-    *context* is the stored rows just before an incremental read. They take part in
+    *context* is the stored rows before an incremental read, back to a line that resets
+    pairing (see ``has_pairing_reset``) or to the start of the session. They take part in
     pairing a prompt with its echo, so a pair split across two reads is not shown as two
     prompts, but they produce no events of their own.
     """
@@ -75,7 +76,11 @@ def parse_rows(rows: list[dict], context: list[dict] | None = None) -> list[dict
     lines = [load_line(row.get("raw_line", "")) if row.get("raw_line") else None for row in rows]
     earlier = [load_line(row.get("raw_line", "")) for row in context or () if row.get("raw_line")]
     entries = [parsed for parsed in (*earlier, *lines) if parsed is not None]
-    echo_ids = {id(entries[index]) for index in _message_echoes(entries)}
+    pairs = _message_pairs(entries)
+    echo_ids = {id(entries[echo]) for echo, _ in pairs}
+    # An echo that came first and sits before the cursor was shown as the prompt by an earlier
+    # read, so its response in this read must not show the same prompt again.
+    shown_ids = {id(entries[kept]) for echo, kept in pairs if echo < len(earlier) <= kept}
 
     for row, parsed in zip(rows, lines, strict=True):
         ingested_at = row.get("ingested_at", "")
@@ -92,7 +97,7 @@ def parse_rows(rows: list[dict], context: list[dict] | None = None) -> list[dict
         if line_type == "event_msg":
             _handle_event_msg(parsed, ts, harness, events, echo=id(parsed) in echo_ids)
         elif line_type == "response_item":
-            _handle_response_item(parsed, ts, harness, events)
+            _handle_response_item(parsed, ts, harness, events, shown=id(parsed) in shown_ids)
         elif line_type in ("session_meta", "turn_context"):
             events.append(
                 {
@@ -205,7 +210,7 @@ def _handle_event_msg(parsed: dict, ts: str, harness: str, events: list[dict], *
         )
 
 
-def _handle_response_item(parsed: dict, ts: str, harness: str, events: list[dict]) -> None:
+def _handle_response_item(parsed: dict, ts: str, harness: str, events: list[dict], *, shown: bool = False) -> None:
     payload = parsed.get("payload", {})
     if not isinstance(payload, dict):
         return
@@ -252,7 +257,18 @@ def _handle_response_item(parsed: dict, ts: str, harness: str, events: list[dict
         return
 
     prompt = user_prompt_text(payload)
-    if prompt is not None:
+    if prompt is not None and shown:
+        # The echo of this prompt came first and an earlier read already showed it.
+        events.append(
+            {
+                "timestamp": ts,
+                "event_name": "system",
+                "body": "response_item",
+                "attributes": {},
+                "service_name": harness,
+            }
+        )
+    elif prompt is not None:
         events.append(
             {
                 "timestamp": ts,
@@ -457,26 +473,47 @@ def _without_message_echoes(entries: list[dict]) -> list[dict]:
 
 def _message_echoes(entries: list[dict]) -> set[int]:
     """Indices of event messages that repeat a neighboring response item."""
-    omitted: set[int] = set()
+    return {echo for echo, _ in _message_pairs(entries)}
+
+
+def _message_pairs(entries: list[dict]) -> list[tuple[int, int]]:
+    """``(echo, kept)`` indices: an event message and the neighboring response item it repeats."""
+    pairs: list[tuple[int, int]] = []
     previous: tuple[int, tuple[str, str, str]] | None = None
     for index, entry in enumerate(entries):
         identity = _message_identity(entry)
         if identity:
             if previous and identity[:2] == previous[1][:2] and identity[2] != previous[1][2]:
-                omitted.add(index if identity[2] == "event_msg" else previous[0])
+                pairs.append((index, previous[0]) if identity[2] == "event_msg" else (previous[0], index))
                 previous = None
             else:
                 previous = index, identity
-        elif entry.get("type") == "turn_context" or (
-            entry.get("type") == "event_msg"
-            and str_field(dict_field(entry, "payload"), "type") in ("task_started", "task_complete")
-        ):
-            # Explicit turns separate identical prompts; token metadata does not.
+        elif _resets_pairing(entry):
             previous = None
-        elif entry.get("type") == "response_item":
-            # Tools and non-message response items separate model inputs/outputs.
-            previous = None
-    return omitted
+    return pairs
+
+
+def _resets_pairing(entry: dict) -> bool:
+    """Whether a line that is not a message ends the chance of pairing the messages around it."""
+    kind = entry.get("type")
+    if kind in ("turn_context", "response_item"):
+        # Explicit turns separate identical prompts; tools and non-message response items
+        # separate model inputs from outputs. Token metadata separates nothing.
+        return True
+    return kind == "event_msg" and str_field(dict_field(entry, "payload"), "type") in ("task_started", "task_complete")
+
+
+def has_pairing_reset(rows: list[dict]) -> bool:
+    """Whether stored rows hold a line after which no message is waiting for its echo.
+
+    Pairing state at any point is fully decided by the lines since the last such reset, so an
+    incremental read that has context back to one rebuilds the state exactly.
+    """
+    for row in rows:
+        entry = load_line(row.get("raw_line", "")) if row.get("raw_line") else None
+        if entry is not None and _message_identity(entry) is None and _resets_pairing(entry):
+            return True
+    return False
 
 
 def _tool_error(payload: dict, text: str) -> bool:

@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from services.session_parsers import parse_raw_events
+from services.session_parsers import pairing_context_windows, pairing_state_known, parse_raw_events
 from services.session_parsers.ingest_classify import _classify_codex, _preview_codex
 
 
@@ -203,6 +203,47 @@ def test_context_rows_produce_no_events_and_keep_a_new_unpaired_prompt():
     events = parse_raw_events(rows, context=context)
 
     assert [event["attributes"].get("tool_input") for event in events] == ["now commit it"]
+
+
+def _stored(*lines: dict) -> list[dict]:
+    return [{"raw_line": json.dumps(line), "harness": "codex"} for line in lines]
+
+
+def _prompts_shown(rows: list[dict], context: list[dict]) -> list[str]:
+    return [
+        event["attributes"]["tool_input"]
+        for event in parse_raw_events(rows, context=context)
+        if event["event_name"] == "hook_userpromptsubmit"
+    ]
+
+
+def test_an_incremental_read_does_not_repeat_a_prompt_whose_echo_came_first_and_was_already_shown():
+    # Read 1 ended on the echo, which was the only record of the prompt then, so it was shown.
+    # Read 2 brings the response item for the same prompt: a full read shows one prompt, and so must the two reads.
+    assert _prompts_shown(_stored(ECHO), context=_stored(PROMPT)) == []
+    assert _prompts_shown(_stored(PROMPT), context=_stored(ECHO)) == []
+
+
+def test_an_incremental_read_keeps_a_new_prompt_that_repeats_the_text_of_an_earlier_pair():
+    # The earlier pair already consumed its echo, so this event is a new prompt, not another echo.
+    token = {"type": "event_msg", "payload": {"type": "token_count", "info": {}}}
+    earlier = _stored(ECHO, PROMPT, *[token] * 19)
+
+    assert _prompts_shown(_stored(ECHO), context=earlier) == ["run the tests before saying it's done"]
+
+
+def test_pairing_state_needs_context_back_to_a_reset_or_the_session_start():
+    token = {"type": "event_msg", "payload": {"type": "token_count", "info": {}}}
+    turn = {"type": "turn_context", "payload": {}}
+    tool = {"type": "response_item", "payload": {"type": "function_call", "name": "shell", "call_id": "c"}}
+
+    assert pairing_context_windows("codex") == (20, 200)
+    assert pairing_context_windows("claude-code") == ()
+    assert pairing_state_known("codex", _stored(PROMPT), 20)  # fewer rows than asked: the session start
+    assert not pairing_state_known("codex", _stored(PROMPT, *[token] * 19), 20)  # a message may be waiting
+    assert pairing_state_known("codex", _stored(PROMPT, turn, *[token] * 18), 20)
+    assert pairing_state_known("codex", _stored(PROMPT, tool, *[token] * 18), 20)
+    assert pairing_state_known("codex", _stored(*[token] * 20), 20) is False  # no reset in sight
 
 
 def test_prompt_preview_skips_injected_context_blocks():
