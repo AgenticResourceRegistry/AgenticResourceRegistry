@@ -7,6 +7,7 @@
 # SPDX-FileCopyrightText: 2026 Naraen Rammoorthi <naraen13@gmail.com>
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
 # SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """observal pull: fetch agent config from the server and write harness files to disk."""
@@ -16,11 +17,13 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tomllib
 from contextlib import nullcontext, redirect_stdout
 from dataclasses import replace
+from datetime import UTC, datetime
 from functools import wraps
 from io import StringIO
 from pathlib import Path
@@ -923,6 +926,35 @@ def _atomic_write_text(path: Path, content: str) -> None:
         raise
 
 
+class ConfigBackupError(OSError):
+    """The existing config could not be copied aside, so it was not changed."""
+
+
+def _replace_config_text(path: Path, content: str, backups: dict[Path, Path] | None) -> None:
+    """Write *content* to *path*, first copying a changed existing file aside.
+
+    The copy sits next to the original with a timestamp suffix, so a bad merge or an
+    overwrite can be undone by hand. The suffix keeps the copy out of harness globs such
+    as ``*.json`` or ``*.md``. A file that would not change is not copied, and a file is
+    copied only once per pull even when several snippets write to it.
+    """
+    if backups is not None and path not in backups and path.exists():
+        try:
+            unchanged = path.read_bytes() == content.encode("utf-8")
+        except OSError as error:
+            raise ConfigBackupError(f"cannot read {path} to back it up") from error
+        if not unchanged:
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+            backup = path.with_name(f"{path.name}.observal-backup-{stamp}")
+            try:
+                shutil.copy2(path, backup)
+            except OSError as error:
+                backup.unlink(missing_ok=True)
+                raise ConfigBackupError(f"cannot back up {path} to {backup}") from error
+            backups[path] = backup
+    _atomic_write_text(path, content)
+
+
 def _merge_toml_text(existing_text: str, content: dict, root_key: str) -> str:
     parsed = tomllib.loads(existing_text)
     incoming = content.get(root_key, {})
@@ -950,7 +982,15 @@ def _merge_toml_text(existing_text: str, content: dict, root_key: str) -> str:
     return merged
 
 
-def _merge_yaml_config(path: Path, content: dict, root_key: str, *, existed: bool, merge: bool) -> str:
+def _merge_yaml_config(
+    path: Path,
+    content: dict,
+    root_key: str,
+    *,
+    existed: bool,
+    merge: bool,
+    backups: dict[Path, Path] | None = None,
+) -> str:
     """Write a YAML config, merging one section into the file already on disk.
 
     Goose keeps providers, global settings, and MCP extensions in a single
@@ -986,15 +1026,18 @@ def _merge_yaml_config(path: Path, content: dict, root_key: str, *, existed: boo
         payload = existing
     else:
         payload = {**existing, **content}
-    _atomic_write_text(path, yaml.safe_dump(payload, sort_keys=False, allow_unicode=True))
+    _replace_config_text(path, yaml.safe_dump(payload, sort_keys=False, allow_unicode=True), backups)
     return "merged" if existed else "created"
 
 
-def _write_file(path: Path, content: str | dict, *, merge_mcp: bool = False) -> str:
+def _write_file(
+    path: Path, content: str | dict, *, merge_mcp: bool = False, backups: dict[Path, Path] | None = None
+) -> str:
     """Write content to a file path, creating parent dirs as needed.
 
     If *merge_mcp* is True and the file already exists, merge the incoming
-    dict into the existing one rather than overwriting.
+    dict into the existing one rather than overwriting. When *backups* is given,
+    an existing file that changes is copied aside first and recorded there.
 
     Returns a human-readable status string ("created", "updated", "merged").
     """
@@ -1014,11 +1057,11 @@ def _write_file(path: Path, content: str | dict, *, merge_mcp: bool = False) -> 
             toml_str = _dict_to_toml(content)
             if existed and merge_mcp:
                 existing_text = path.read_text(encoding="utf-8")
-                _atomic_write_text(path, _merge_toml_text(existing_text, content, root_key))
+                _replace_config_text(path, _merge_toml_text(existing_text, content, root_key), backups)
                 return "merged"
-            _atomic_write_text(path, toml_str)
+            _replace_config_text(path, toml_str, backups)
         elif path.suffix in (".yaml", ".yml"):
-            return _merge_yaml_config(path, content, root_key, existed=existed, merge=merge_mcp)
+            return _merge_yaml_config(path, content, root_key, existed=existed, merge=merge_mcp, backups=backups)
         else:
             if merge_mcp and existed:
                 try:
@@ -1041,18 +1084,20 @@ def _write_file(path: Path, content: str | dict, *, merge_mcp: bool = False) -> 
                 for key, value in content.items():
                     if key != root_key and not isinstance(value, dict):
                         existing[key] = value
-                _atomic_write_text(path, json.dumps(existing, indent=2) + "\n")
+                _replace_config_text(path, json.dumps(existing, indent=2) + "\n", backups)
                 return "merged"
-            _atomic_write_text(path, json.dumps(content, indent=2) + "\n")
+            _replace_config_text(path, json.dumps(content, indent=2) + "\n", backups)
     else:
-        _atomic_write_text(path, content)
+        _replace_config_text(path, content, backups)
 
     return "updated" if existed else "created"
 
 
-def _write_file_checked(path: Path, content: str | dict, *, merge_mcp: bool = False) -> str:
+def _write_file_checked(
+    path: Path, content: str | dict, *, merge_mcp: bool = False, backups: dict[Path, Path] | None = None
+) -> str:
     try:
-        return _write_file(path, content, merge_mcp=merge_mcp)
+        return _write_file(path, content, merge_mcp=merge_mcp, backups=backups)
     except ValueError as error:
         fail(
             ErrorCategory.CONFLICT,
@@ -1060,6 +1105,15 @@ def _write_file_checked(path: Path, content: str | dict, *, merge_mcp: bool = Fa
             operation="Pull agent",
             resource=str(path),
             remediation="Fix or back up the existing configuration, then retry.",
+            detail=repr(error),
+        )
+    except ConfigBackupError as error:
+        fail(
+            ErrorCategory.UNAVAILABLE,
+            f"Could not back up existing configuration, so it was left unchanged: {path}.",
+            operation="Pull agent",
+            resource=str(path),
+            remediation="Check that the folder is writable and has free space, then retry.",
             detail=repr(error),
         )
     except OSError as error:
@@ -2549,10 +2603,13 @@ def write_install_snippet(
     """
     _preflight_project_mcp_config(snippet, harness=harness, is_user_scope=is_user_scope)
     written: list[tuple[str, str]] = []  # (path, status)
+    backups: dict[Path, Path] = {}
 
     def tracked_write(path: Path, content: str | dict, *, merge_mcp: bool = False) -> str:
         try:
-            return _write_file_checked(path, content, merge_mcp=merge_mcp)
+            status = _write_file_checked(path, content, merge_mcp=merge_mcp, backups=backups)
+            backup = backups.get(path)
+            return f"{status}, backup {backup}" if backup else status
         except CliError as error:
             if error.result is None:
                 error.result = _pull_failure_result(

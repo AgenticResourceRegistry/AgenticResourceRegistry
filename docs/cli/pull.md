@@ -4,6 +4,7 @@
 # SPDX-FileCopyrightText: 2026 tsitu0 <tomsitu0102@gmail.com>
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
 # SPDX-FileCopyrightText: 2026 VishnuM049 <vishnu.muthiah04@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 title: "observal agent pull"
 ---
@@ -153,6 +154,7 @@ Pull behavior by file type:
 * TOML managed tables are replaced idempotently while unrelated tables remain.
 * Generated text, prompt, Agent, and hook config files use atomic replacement.
 * Malformed or structurally incompatible existing config is never overwritten. The command exits with conflict code 6 and leaves it untouched.
+* Before an existing file changes, pull copies it to `<name>.observal-backup-<UTC timestamp>` beside it, once per pull, and reports the copy in that file's status. A file that would not change is not copied, `--dry-run` copies nothing, and if the copy cannot be written the pull stops with the original untouched.
 
 No `OTEL_*` or harness telemetry environment variables are generated. Session telemetry continues through Agentic Resource Registry-managed hooks and reconciliation.
 
@@ -222,7 +224,7 @@ Successful JSON output has this shape:
 }
 ```
 
-File statuses include `created`, `updated`, `merged`, `installed`, `cloned`, `would write`, and `would clone`.
+File statuses include `created`, `updated`, `merged`, `installed`, `cloned`, `would write`, and `would clone`. A status for a file that was backed up first ends with `, backup <path>`.
 
 When agent hooks are placed in, or removed from, `settings.json`, the result also carries `agent_hooks`: `placement`, `on_unknown`, `settings_file`, the `added`, `removed`, `kept` and `conflicts` groups, `changed`, each gated hook (`name`, `event`, `component_id`, `command`, `timeout`, `can_block`), and `gate_startup_ms` (measured in dry runs only).
 
