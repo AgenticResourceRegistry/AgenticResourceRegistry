@@ -64,11 +64,17 @@ def user_prompt_text(payload: dict) -> str | None:
     return "\n".join(typed) if typed else None
 
 
-def parse_rows(rows: list[dict]) -> list[dict]:
-    """Parse raw_line Codex JSONL rows into normalized frontend events."""
+def parse_rows(rows: list[dict], context: list[dict] | None = None) -> list[dict]:
+    """Parse raw_line Codex JSONL rows into normalized frontend events.
+
+    *context* is the stored rows just before an incremental read. They take part in
+    pairing a prompt with its echo, so a pair split across two reads is not shown as two
+    prompts, but they produce no events of their own.
+    """
     events: list[dict] = []
     lines = [load_line(row.get("raw_line", "")) if row.get("raw_line") else None for row in rows]
-    entries = [parsed for parsed in lines if parsed is not None]
+    earlier = [load_line(row.get("raw_line", "")) for row in context or () if row.get("raw_line")]
+    entries = [parsed for parsed in (*earlier, *lines) if parsed is not None]
     echo_ids = {id(entries[index]) for index in _message_echoes(entries)}
 
     for row, parsed in zip(rows, lines, strict=True):

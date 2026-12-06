@@ -186,6 +186,25 @@ def test_event_only_injected_context_is_not_a_prompt():
     assert _trace_prompts(_event_message("<environment_context>...</environment_context>")) == []
 
 
+def test_an_incremental_read_pairs_an_echo_with_the_prompt_before_its_cursor():
+    # The prompt was in the previous read and only its echo is new: it must not show as a second prompt.
+    context = [{"raw_line": json.dumps(PROMPT), "harness": "codex"}]
+    rows = [{"raw_line": json.dumps(ECHO), "harness": "codex"}]
+
+    events = parse_raw_events(rows, context=context)
+
+    assert [event["event_name"] for event in events] == ["system"]
+
+
+def test_context_rows_produce_no_events_and_keep_a_new_unpaired_prompt():
+    context = [{"raw_line": json.dumps(PROMPT), "harness": "codex"}, {"raw_line": json.dumps(ECHO), "harness": "codex"}]
+    rows = [{"raw_line": json.dumps(_event_message("now commit it")), "harness": "codex"}]
+
+    events = parse_raw_events(rows, context=context)
+
+    assert [event["attributes"].get("tool_input") for event in events] == ["now commit it"]
+
+
 def test_prompt_preview_skips_injected_context_blocks():
     line = _user_message("<environment_context>...</environment_context>", "fix the parser")
 

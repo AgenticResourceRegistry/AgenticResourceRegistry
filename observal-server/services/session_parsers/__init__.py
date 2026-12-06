@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
 # SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Session JSONL parsers -- READ path (raw ClickHouse rows -> frontend events).
@@ -19,7 +20,8 @@ When adding a new harness:
 
 Public API
 ----------
-parse_raw_events(rows)  -- consumed by api/routes/sessions.py
+parse_raw_events(rows, context)  -- consumed by api/routes/sessions.py
+pairing_context_rows(harness)  -- how many earlier rows an incremental read should pass as context
 meta_records(harness, entries)  -- consumed by services/insights/session_meta_extractor.py
 transcript_rows(harness, rows)  -- consumed by services/insights/transcript.py
 """
@@ -58,24 +60,43 @@ _PARSERS: dict[str, _ParseFn] = {
     "antigravity": _parse_antigravity,
 }
 
+# Parsers that pair a line with an earlier one (Codex echoes a prompt as a second event).
+# An incremental read passes this many stored rows before its cursor as context, so a pair
+# split across two reads is still recognised. The context rows produce no events.
+_CONTEXT_PARSERS: dict[str, Callable[..., list[dict]]] = {"codex": _parse_codex}
+_PAIRING_CONTEXT_ROWS: dict[str, int] = {"codex": 20}
 
-def parse_raw_events(rows: list[dict]) -> list[dict]:
+
+def _parser_id(harness: str) -> str | None:
+    from observal_shared.harness_registry import HARNESS_REGISTRY
+
+    return HARNESS_REGISTRY[harness]["session_parser"]  # KeyError = unknown harness
+
+
+def pairing_context_rows(harness: str) -> int:
+    """How many rows before an incremental cursor this harness's parser needs as context."""
+    from observal_shared.harness_registry import HARNESS_REGISTRY
+
+    spec = HARNESS_REGISTRY.get(harness)
+    return _PAIRING_CONTEXT_ROWS.get(spec["session_parser"] or "", 0) if spec else 0
+
+
+def parse_raw_events(rows: list[dict], context: list[dict] | None = None) -> list[dict]:
     """Parse raw_line JSONL rows into normalised frontend events.
 
     Looks up the harness from the first row, resolves the ``session_parser`` key
-    from ``harness_registry``, and dispatches to the matching parser.
+    from ``harness_registry``, and dispatches to the matching parser. *context* is
+    earlier rows, in order, that a pairing parser may read but never renders.
 
     Raises ``KeyError`` for unregistered harnesses or unimplemented parsers.
     """
     if not rows:
         return []
-    harness = rows[0].get("harness", "")
-
-    from observal_shared.harness_registry import HARNESS_REGISTRY
-
-    parser_id = HARNESS_REGISTRY[harness]["session_parser"]  # KeyError = unknown harness
+    parser_id = _parser_id(rows[0].get("harness", ""))
     if parser_id is None:
         return []
+    if context and parser_id in _CONTEXT_PARSERS:
+        return _CONTEXT_PARSERS[parser_id](rows, context=context)
     parser = _PARSERS[parser_id]  # KeyError = unimplemented parser
     return parser(rows)
 

@@ -7,6 +7,7 @@
 # SPDX-FileCopyrightText: 2026 SrihariLegend <sriharilegend23@gmail.com>
 # SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
 # SPDX-FileCopyrightText: 2026 tsitu0 <tomsitu0102@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Session listing and detail endpoints - backed by session_events table.
@@ -483,9 +484,25 @@ async def get_session(
     max_offset = max(source_offsets) if source_offsets else (after_offset or 0)
 
     # Parse raw events through the session parser for rich rendering
-    from services.session_parsers import parse_raw_events
+    from services.session_parsers import pairing_context_rows, parse_raw_events
 
-    events = parse_raw_events(rows)
+    # An incremental read starts mid-transcript. A parser that pairs lines (a Codex prompt
+    # and its echo) gets the rows just before the cursor, so a pair split across two reads
+    # is not shown twice. Reached only when there are new rows, so an empty poll costs no extra query.
+    context_rows = pairing_context_rows(harness) if after_offset is not None else 0
+    if context_rows:
+        context_params = {**params, "param_context_rows": str(context_rows)}
+        context = await _ch_json(
+            "SELECT line_offset, raw_line, harness FROM session_events FINAL "
+            "WHERE session_id = {sid:String} AND "
+            + identity_filter
+            + "AND rendered = 1 AND line_offset <= {offset:UInt32} "
+            "ORDER BY line_offset DESC LIMIT {context_rows:UInt32}",
+            context_params,
+        )
+        events = parse_raw_events(rows, context=context[::-1])
+    else:
+        events = parse_raw_events(rows)
 
     # sub_rows_all was fetched concurrently above alongside the main query.
     # Each subagent's first row carries parent_uuid pointing at the Agent

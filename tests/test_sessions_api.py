@@ -1,10 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Hari Srinivasan <harisrini21@gmail.com>
 # SPDX-FileCopyrightText: 2026 tsitu0 <tomsitu0102@gmail.com>
 # SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
+import json
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -645,6 +647,38 @@ async def test_admin_session_detail_uses_canonical_identity_for_both_event_queri
         (_sql(MAIN_SQL), params),
         (_sql(SUB_SQL), params),
     ]
+
+
+@pytest.mark.asyncio
+async def test_incremental_codex_read_pairs_a_new_echo_with_the_prompt_before_the_cursor(monkeypatch):
+    identity = {"project_id": "project-a", "user_id": str(USER_ID), "harness": "codex"}
+    prompt = {
+        "type": "response_item",
+        "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "fix it"}]},
+    }
+    echo = {"type": "event_msg", "payload": {"type": "user_message", "message": "fix it"}}
+    new_rows = [{"line_offset": 11, "harness": "codex", "raw_line": json.dumps(echo)}]
+    context_rows = [{"line_offset": 10, "harness": "codex", "raw_line": json.dumps(prompt)}]
+    query = AsyncMock(side_effect=[[identity], new_rows, [], context_rows])
+    monkeypatch.setattr(sessions, "_ch_json", query)
+
+    result = await sessions.get_session("session", after_offset=10, current_user=_user())
+
+    assert [event["event_name"] for event in result["events"]] == ["system"]
+    sql, params = query.await_args_list[3].args
+    assert "line_offset <= {offset:UInt32}" in sql
+    assert (params["param_offset"], params["param_context_rows"]) == ("10", "20")
+
+
+@pytest.mark.asyncio
+async def test_an_empty_incremental_codex_poll_asks_for_no_context(monkeypatch):
+    identity = {"project_id": "project-a", "user_id": str(USER_ID), "harness": "codex"}
+    query = AsyncMock(side_effect=[[identity], [], []])
+    monkeypatch.setattr(sessions, "_ch_json", query)
+
+    await sessions.get_session("session", after_offset=10, current_user=_user())
+
+    assert query.await_count == 3
 
 
 @pytest.mark.asyncio
