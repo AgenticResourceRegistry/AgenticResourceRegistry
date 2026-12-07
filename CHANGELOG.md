@@ -8,6 +8,7 @@
 <!-- SPDX-FileCopyrightText: 2026 amogh-dongre <amoghdongre16@gmail.com> -->
 <!-- SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com> -->
 <!-- SPDX-FileCopyrightText: 2026 Meghana Inti <meghanainti149@gmail.com> -->
+<!-- SPDX-FileCopyrightText: 2026 Faeka Ansari <97490463+fykaa@users.noreply.github.com> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
 # Changelog
@@ -43,11 +44,14 @@ All notable changes to this project will be documented in this file.
 
 ### Fixes
 
+- ignore malformed capability-lock entries when creating agents and attributing session resources (#2026)
 - cap Typer below 0.29, which makes every `observal` command fail when the package is installed with a fresh dependency resolution (`uv tool install`, `pipx`)
+- create missing custom POSIX installer directories and report unavailable privilege escalation clearly (#2028)
 - accept Kiro universal array hooks across doctor, scan, inventory, and agent profile rewrites; preserve user hooks and skip unreadable profiles (#2015, #2024)
 - install and refresh array-based Kiro registry hook files without duplicating named entries or replacing unrelated hooks (#2020)
 - detect Kiro V3 reasoning models and durably upload companion model metadata as a fallback without changing source counts (#2023)
 - measure Kiro V3 sessions and retain assistant text, tool inputs and failures in both Kiro transcript formats; refresh Kiro-only facet caches (#2022)
+- log a debug message instead of silently swallowing errors when the CLI looks up registered agent and MCP names (#2099)
 
 - repair in-app help links that still point at the renamed core concepts doc
 - correct the README quickstart to use `observal doctor patch`
@@ -66,9 +70,11 @@ All notable changes to this project will be documented in this file.
 - correct docs still describing the removed password reset code flow and CLI commands that do not exist
 - point the rate-limit and token-expiry help links at sections that still exist
 - attribute Pi sessions to a project-scope pulled agent only inside that project, instead of tagging every Pi session on the machine with it
+- point the update notice from `observal server start --background` at `observal self upgrade` instead of the nonexistent `observal self update`
 
 ### Documentation
 
+- document the `observal inbox list` action-required toggle correctly
 - correct the live log viewer command to `observal ops logs`
 - correct stale Next.js references and the removed API URL env var after the Vite migration
 - clear the remaining Next.js references in the Terraform variables, CI job headers, and nginx config
