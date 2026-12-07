@@ -512,3 +512,57 @@ def test_versions_json_uses_local_authority(isolated, monkeypatch: pytest.Monkey
     assert payload["current_version"] == "1.5.0"
     assert payload["versions"][0]["backup"]["size_mb"] == 4
     assert client.get.call_count == 0
+
+
+def test_versions_json_uses_newest_backup_per_version(isolated, monkeypatch: pytest.MonkeyPatch) -> None:
+    prepare_compose(isolated, monkeypatch, "1.5.0")
+    monkeypatch.setattr(
+        isolated.version_check, "fetch_available_server_images", MagicMock(return_value=["2.0.0", "1.5.0"])
+    )
+    backups = [
+        {"name": "v1.5.0-20260102T120000", "size_mb": 8, "path": "/new"},
+        {"name": "v1.5.0-20260101T120000", "size_mb": 4, "path": "/old"},
+    ]
+    monkeypatch.setattr(isolated.backup, "list_backups", MagicMock(return_value=backups))
+
+    result = runner.invoke(app, ["server", "versions", "--output", "json"])
+
+    assert result.exit_code == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["versions"][0]["backup"]["path"] == "/new"
+
+
+def test_versions_json_keeps_prerelease_backups_distinct(isolated, monkeypatch: pytest.MonkeyPatch) -> None:
+    prepare_compose(isolated, monkeypatch, "1.5.0")
+    monkeypatch.setattr(
+        isolated.version_check, "fetch_available_server_images", MagicMock(return_value=["1.5.0", "1.5.0-rc1"])
+    )
+    backups = [
+        {"name": "v1.5.0-rc1-20260102T120000", "size_mb": 2, "path": "/rc"},
+        {"name": "v1.5.0-20260101T120000", "size_mb": 4, "path": "/stable"},
+    ]
+    monkeypatch.setattr(isolated.backup, "list_backups", MagicMock(return_value=backups))
+
+    result = runner.invoke(app, ["server", "versions", "--output", "json"])
+
+    assert result.exit_code == 0, result.stderr
+    payload = json.loads(result.stdout)
+    by_version = {item["version"]: item["backup"] for item in payload["versions"]}
+    assert by_version["1.5.0"]["path"] == "/stable"
+    assert by_version["1.5.0-rc1"]["path"] == "/rc"
+
+
+def test_versions_json_skips_backups_without_pg_dump(isolated, monkeypatch: pytest.MonkeyPatch) -> None:
+    prepare_compose(isolated, monkeypatch, "1.5.0")
+    monkeypatch.setattr(isolated.version_check, "fetch_available_server_images", MagicMock(return_value=["1.5.0"]))
+    backups = [
+        {"name": "v1.5.0-20260102T120000", "size_mb": 0, "path": "/incomplete", "has_pg": False},
+        {"name": "v1.5.0-20260101T120000", "size_mb": 4, "path": "/valid", "has_pg": True},
+    ]
+    monkeypatch.setattr(isolated.backup, "list_backups", MagicMock(return_value=backups))
+
+    result = runner.invoke(app, ["server", "versions", "--output", "json"])
+
+    assert result.exit_code == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["versions"][0]["backup"]["path"] == "/valid"
