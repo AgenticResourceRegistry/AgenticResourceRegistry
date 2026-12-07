@@ -9,6 +9,7 @@ import { makeQueryClient } from "@/lib/query-client";
 import { DynamicTitle } from "@/components/dynamic-title";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { VersionMismatchBanner } from "@/components/shared/version-mismatch-banner";
+import { getAccessToken } from "@/lib/api";
 import "@/app.css";
 
 function subscribeToAuthChanges(callback: () => void) {
@@ -17,9 +18,7 @@ function subscribeToAuthChanges(callback: () => void) {
 }
 
 function getAuthTokenSnapshot() {
-  return typeof window === "undefined"
-    ? ""
-    : sessionStorage.getItem("observal_access_token") ?? "";
+  return getAccessToken() ?? "";
 }
 
 function RootComponent() {

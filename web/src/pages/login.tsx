@@ -10,7 +10,7 @@ import { Suspense, useState, useEffect, useRef } from "react";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { Eye, EyeOff, ArrowRight, Loader2, AlertCircle, RefreshCw, CheckCircle2, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { auth, config as configApi, setTokens, clearSession, setUserRole, getUserRole, setUserName, setUserEmail, setUserUsername, setUserAvatar } from "@/lib/api";
+import { auth, config as configApi, getAccessToken, setTokens, clearSession, setUserRole, getUserRole, setUserName, setUserEmail, setUserUsername, setUserAvatar } from "@/lib/api";
 import { isPublicRegistryPath } from "@/lib/public-registry";
 import { isSafeNext, safeNext } from "@/lib/safe-next";
 import type { SsoHealthResult, E2eStatusResult, HealthCheck } from "@/lib/api";
@@ -96,7 +96,7 @@ function LoginContent() {
     // Don't redirect to "/" if a SAML token exchange is pending
     const params = new URLSearchParams(window.location.search);
     if (params.get("saml_token") || params.get("code") || params.get("saml_code")) return;
-    const hasToken = !!sessionStorage.getItem("observal_access_token");
+    const hasToken = !!getAccessToken();
     if (hasToken && getUserRole()) {
       // Already signed in: honor a shared-link `next` instead of always going home.
       window.location.replace(safeNext(searchParams.next));
