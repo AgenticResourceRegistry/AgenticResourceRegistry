@@ -236,6 +236,7 @@ Every command available in the installed CLI. This block is generated from the T
   - `observal registry skill import-folder`: Create one complete direct-folder draft under a reviewed Git or legacy listing.
   - `observal registry skill install`: Install an approved skill from Git or a complete reviewed registry folder.
   - `observal registry skill list`: List approved skills in the registry.
+  - `observal registry skill mcp`: Serve registry skills to an MCP client over stdio (MCP Skills extension).
   - `observal registry skill my`: List your own skills across all statuses.
   - `observal registry skill rebase`: Rebase a draft skill version on the current approved version.
   - `observal registry skill replace-files`: Replace all files in a skill version with contents from a directory.

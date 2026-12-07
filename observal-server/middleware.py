@@ -40,6 +40,10 @@ MIGRATION_UPLOAD_PATHS = frozenset(
     }
 )
 CLI_VERSION_EXEMPT_PATHS = {
+    # MCP endpoint: generic MCP clients (many use httpx) have no Observal CLI version to send. The bridge does
+    # send one, and an explicit version is still checked.
+    "/api/v1/mcp-skills",
+    "/api/v1/mcp-skills/",
     "/api/v1/config/version",
     "/api/v1/config/public",
     "/api/v1/config/endpoints",
@@ -56,6 +60,15 @@ CLI_VERSION_EXEMPT_PREFIXES = (
     "/api/v1/audit/cli-event",
     "/api/v1/sessions/crypto/",
 )
+# Headers a browser MCP client sends (Streamable HTTP request metadata) besides the usual ones.
+CORS_ALLOWED_HEADERS = [
+    "Content-Type",
+    "Authorization",
+    "X-Request-ID",
+    "MCP-Protocol-Version",
+    "Mcp-Method",
+    "Mcp-Name",
+]
 CLI_USER_AGENT_PREFIXES = (
     "observal-cli/",
     "python-httpx/",
@@ -354,7 +367,7 @@ def configure_middleware(app: FastAPI) -> None:
         allow_origins=cors_allowed_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization", "X-Request-ID"],
+        allow_headers=CORS_ALLOWED_HEADERS,
     )
 
     app.add_middleware(

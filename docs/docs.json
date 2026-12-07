@@ -67,6 +67,7 @@
               "guides/components",
               "registry-mcp-helper",
               "registry-skill-helper",
+              "guides/skills-over-mcp",
               "registry-hook-helper",
               "guides/publish-a-prompt",
               "registry-sandbox-helper",

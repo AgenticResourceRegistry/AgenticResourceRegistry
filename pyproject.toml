@@ -58,6 +58,7 @@ Issues = "https://github.com/AgenticResourceRegistry/AgenticResourceRegistry/iss
 observal = "observal_cli.main:app"
 observal-sandbox-run = "observal_cli.sandbox_runner:main"
 observal-sandbox-mcp = "observal_cli.sandbox_mcp:main"
+observal-skills-mcp = "observal_cli.skills_mcp_bridge:entrypoint"
 #observal-graphrag-proxy = "observal_cli.graphrag_proxy:main"
 
 [build-system]
