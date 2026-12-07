@@ -19,7 +19,6 @@ mcp_sync_app = typer.Typer(
         "Publish a new MCP version automatically when its GitHub or GitLab repository changes\n\n"
         "Examples:\n"
         "  observal registry mcp sync enable alice/my-server\n"
-        "  observal registry mcp sync enable alice/my-server --release --no-push\n"
         "  observal registry mcp sync enable alice/my-server --provider gitlab\n"
         "  observal registry mcp sync status alice/my-server"
     )
@@ -134,7 +133,6 @@ def mcp_sync_enable(
 
     Examples:
         observal registry mcp sync enable alice/my-server
-        observal registry mcp sync enable alice/my-server --release
         observal registry mcp sync enable alice/my-server --release --no-push --branch stable
         observal registry mcp sync enable alice/my-server --provider gitlab
     """

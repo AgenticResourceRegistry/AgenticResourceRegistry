@@ -17,8 +17,13 @@ from observal_cli import client, config
 from observal_cli.errors import ErrorCategory, fail
 from observal_cli.render import OutputMode, console, esc, output_json
 
-review_app = typer.Typer(help="Review versions, conversations, checks, and publication gates", no_args_is_help=True)
-policy_app = typer.Typer(help="Organization and teamspace review policy", no_args_is_help=True)
+review_app = typer.Typer(
+    help="Review versions, conversations, checks, and publication gates\n\nExamples:\n  observal review list --needs my-review",
+    no_args_is_help=True,
+)
+policy_app = typer.Typer(
+    help="Organization and teamspace review policy\n\nExamples:\n  observal review policy show", no_args_is_help=True
+)
 review_app.add_typer(policy_app, name="policy")
 
 
@@ -57,7 +62,11 @@ def list_reviews(
     team_id: str | None = typer.Option(None, "--team-id"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """List reviews visible to you; pass the review number to other review commands."""
+    """List reviews visible to you; pass the review number to other review commands.
+
+    Examples:
+        observal review list --needs my-review
+    """
     params: dict[str, str] = {"state": state, "limit": "100"}
     if needs:
         if needs not in ("my-review", "ready-to-publish"):
@@ -140,7 +149,11 @@ def _print_gate(gate: dict) -> None:
 
 @review_app.command("show")
 def show_review(ref: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """Show a review and its publication gate."""
+    """Show a review and its publication gate.
+
+    Examples:
+        observal review show 42
+    """
     detail = client.get(_url(ref))
     if output == "json":
         output_json(detail)
@@ -156,7 +169,11 @@ def show_review(ref: str, output: OutputMode = typer.Option("table", "--output",
 
 @review_app.command("files")
 def files(ref: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """List changed virtual files."""
+    """List changed virtual files.
+
+    Examples:
+        observal review files 42
+    """
     rows = client.get(_url(ref, "/files"))
     if output == "json":
         output_json(rows)
@@ -179,7 +196,11 @@ def diff(
     full: bool = typer.Option(False, "--full"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """Show numbered unified diff hunks (server redaction applies)."""
+    """Show numbered unified diff hunks (server redaction applies).
+
+    Examples:
+        observal review diff 42
+    """
     if since_my_review:
         detail = client.get(_url(ref))
         last = detail.get("my_last_submission") or {}
@@ -212,7 +233,11 @@ def diff(
 
 @review_app.command("checks")
 def checks(ref: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """Show validation and advisory checks."""
+    """Show validation and advisory checks.
+
+    Examples:
+        observal review checks 42
+    """
     result = client.get(_url(ref, "/checks"))
     if output == "json":
         output_json(result)
@@ -223,7 +248,11 @@ def checks(ref: str, output: OutputMode = typer.Option("table", "--output", "-o"
 
 @review_app.command("gate")
 def gate(ref: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """Show what blocks publishing and which open items are advisory."""
+    """Show what blocks publishing and which open items are advisory.
+
+    Examples:
+        observal review gate 42
+    """
     result = client.get(_url(ref, "/gate"))
     if output == "json":
         output_json(result)
@@ -239,7 +268,11 @@ def threads(
     outdated: bool = typer.Option(False, "--outdated"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """List inline and general conversations."""
+    """List inline and general conversations.
+
+    Examples:
+        observal review threads 42 --unresolved
+    """
     params = {}
     if unresolved:
         params["resolved"] = "false"
@@ -269,7 +302,11 @@ def comment(
     draft: bool = typer.Option(False, "--draft"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """Add a general or line-anchored comment, optionally to a pending review."""
+    """Add a general or line-anchored comment, optionally to a pending review.
+
+    Examples:
+        observal review comment 42 --body "Please add regression tests"
+    """
     if bool(file) != bool(line) or (end_line is not None and line is None) or (suggest and not file):
         fail(
             ErrorCategory.VALIDATION,
@@ -294,7 +331,11 @@ def reply(
     draft: bool = typer.Option(False, "--draft"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """Reply to a conversation."""
+    """Reply to a conversation.
+
+    Examples:
+        observal review reply 42 thread-id --body "Tests added"
+    """
     _result(
         client.post(_url(ref, f"/threads/{quote(thread_id, safe='')}/comments"), {"body": body, "as_draft": draft}),
         output,
@@ -304,13 +345,21 @@ def reply(
 
 @review_app.command("resolve")
 def resolve(ref: str, thread_id: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """Resolve a conversation."""
+    """Resolve a conversation.
+
+    Examples:
+        observal review resolve 42 thread-id
+    """
     _result(client.post(_url(ref, f"/threads/{quote(thread_id, safe='')}/resolve")), output, "Conversation resolved")
 
 
 @review_app.command("unresolve")
 def unresolve(ref: str, thread_id: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """Reopen a conversation."""
+    """Reopen a conversation.
+
+    Examples:
+        observal review unresolve 42 thread-id
+    """
     _result(client.post(_url(ref, f"/threads/{quote(thread_id, safe='')}/unresolve")), output, "Conversation reopened")
 
 
@@ -323,7 +372,11 @@ def submit_review(
     body: str = typer.Option("", "--body"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """Submit pending comments with a verdict; publishing is a separate action."""
+    """Submit pending comments with a verdict; publishing is a separate action.
+
+    Examples:
+        observal review submit 42 --comment --body "Reviewed"
+    """
     if sum((approve, request_changes, comment_only)) != 1:
         fail(
             ErrorCategory.VALIDATION,
@@ -340,7 +393,11 @@ def submit_review(
 def approve(
     ref: str, body: str = typer.Option("", "--body"), output: OutputMode = typer.Option("table", "--output", "-o")
 ):
-    """Submit an approval, without publishing the version."""
+    """Submit an approval, without publishing the version.
+
+    Examples:
+        observal review approve 42
+    """
     submit_review(ref, approve=True, request_changes=False, comment_only=False, body=body, output=output)
 
 
@@ -348,7 +405,11 @@ def approve(
 def request_changes(
     ref: str, body: str = typer.Option(..., "--body"), output: OutputMode = typer.Option("table", "--output", "-o")
 ):
-    """Request changes on a review."""
+    """Request changes on a review.
+
+    Examples:
+        observal review request-changes 42 --body "Please add regression tests"
+    """
     submit_review(ref, approve=False, request_changes=True, comment_only=False, body=body, output=output)
 
 
@@ -358,7 +419,11 @@ def draft(
     discard: bool = typer.Option(False, "--discard"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """View or discard your pending review comments."""
+    """View or discard your pending review comments.
+
+    Examples:
+        observal review draft 42
+    """
     suffix = "/submissions/draft"
     _result(
         client.delete(_url(ref, suffix)) if discard else client.get(_url(ref, suffix)),
@@ -369,7 +434,11 @@ def draft(
 
 @review_app.command("request-reviewer")
 def request_reviewer(ref: str, user: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """Request a reviewer by user UUID."""
+    """Request a reviewer by user UUID.
+
+    Examples:
+        observal review request-reviewer 42 user-id
+    """
     _result(client.post(_url(ref, "/reviewers"), {"user_id": user}), output, "Reviewer requested")
 
 
@@ -380,7 +449,11 @@ def dismiss(
     reason: str = typer.Option(..., "--reason"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """Dismiss a verdict (admin or team owner, reason required)."""
+    """Dismiss a verdict (admin or team owner, reason required).
+
+    Examples:
+        observal review dismiss 42 submission-id --reason "Superseded"
+    """
     _result(
         client.post(_url(ref, f"/submissions/{quote(submission_id, safe='')}/dismiss"), {"reason": reason}),
         output,
@@ -395,7 +468,11 @@ def publish(
     override_reason: str | None = typer.Option(None, "--override-reason"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """Publish once the gate allows it; super admins can override approvals and checks with a reason."""
+    """Publish once the gate allows it; super admins can override approvals and checks with a reason.
+
+    Examples:
+        observal review publish 42
+    """
     override = (override_reason or "").strip() or None
     gate_state = client.get(_url(ref, "/gate"))
     blockers, hard = _gate_blockers(gate_state)
@@ -436,13 +513,21 @@ def publish(
 def close(
     ref: str, reason: str = typer.Option(..., "--reason"), output: OutputMode = typer.Option("table", "--output", "-o")
 ):
-    """Close and reject a review."""
+    """Close and reject a review.
+
+    Examples:
+        observal review close 42 --reason "Superseded"
+    """
     _result(client.post(_url(ref, "/close"), {"reason": reason}), output, "Review closed")
 
 
 @review_app.command("withdraw")
 def withdraw(ref: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """Withdraw your own review."""
+    """Withdraw your own review.
+
+    Examples:
+        observal review withdraw 42
+    """
     _result(client.post(_url(ref, "/withdraw")), output, "Review withdrawn")
 
 
@@ -452,19 +537,31 @@ def reopen(
     message: str | None = typer.Option(None, "--message", help="Revision note"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """Reopen a review you withdrew by resubmitting its version."""
+    """Reopen a review you withdrew by resubmitting its version.
+
+    Examples:
+        observal review reopen 42
+    """
     _result(client.post(_url(ref, "/reopen"), {"message": message}), output, "Review reopened")
 
 
 @review_app.command("mute")
 def mute(ref: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """Mute review activity except final outcomes."""
+    """Mute review activity except final outcomes.
+
+    Examples:
+        observal review mute 42
+    """
     _result(client.put(_url(ref, "/subscription"), {"mode": "muted"}), output, "Review muted")
 
 
 @review_app.command("watch")
 def watch(ref: str, output: OutputMode = typer.Option("table", "--output", "-o")):
-    """Watch review activity."""
+    """Watch review activity.
+
+    Examples:
+        observal review watch 42
+    """
     _result(client.put(_url(ref, "/subscription"), {"mode": "watching"}), output, "Watching review")
 
 
@@ -476,7 +573,11 @@ def _policy_path(team: str | None) -> str:
 def policy_show(
     team: str | None = typer.Option(None, "--team"), output: OutputMode = typer.Option("table", "--output", "-o")
 ):
-    """Show organization or teamspace review policy."""
+    """Show organization or teamspace review policy.
+
+    Examples:
+        observal review policy show
+    """
     _result(client.get(_policy_path(team)), output, "Review policy")
 
 
@@ -487,7 +588,11 @@ def policy_set(
     team: str | None = typer.Option(None, "--team"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """Set a policy key; use required_approvals.TYPE and a count for per-type gates."""
+    """Set a policy key; use required_approvals.TYPE and a count for per-type gates.
+
+    Examples:
+        observal review policy set required_approvals.skill 1
+    """
     allowed = {"self_approval", "auto_publish", "dismiss_stale_approvals", "require_resolved_threads"}
     if key not in allowed and not key.startswith("required_approvals."):
         fail(ErrorCategory.VALIDATION, "Unknown review policy key", operation="Set review policy")
