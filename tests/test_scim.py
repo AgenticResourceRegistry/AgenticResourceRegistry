@@ -1178,3 +1178,28 @@ class TestDiscoveryDocuments:
                 ],
             },
         )
+
+
+@pytest.mark.asyncio
+async def test_duplicate_deletion_after_lock_wait_is_a_404_without_an_event(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from api.routes import scim
+    from services.user_deletion import UserAlreadyDeletedError
+
+    user = SimpleNamespace(id=uuid.uuid4(), email="fixture@test.invalid")
+    db = MagicMock()
+    db.rollback = AsyncMock()
+    db.commit = AsyncMock()
+    monkeypatch.setattr(scim, "_get_scoped_user", AsyncMock(return_value=user))
+    monkeypatch.setattr(scim, "delete_user_account", AsyncMock(side_effect=UserAlreadyDeletedError("already deleted")))
+    emit = AsyncMock()
+    monkeypatch.setattr(scim.bus, "emit", emit)
+
+    response = await scim.delete_user(str(user.id), None, db)
+
+    assert response.status_code == 404
+    db.rollback.assert_awaited_once()
+    db.commit.assert_not_awaited()
+    emit.assert_not_awaited()

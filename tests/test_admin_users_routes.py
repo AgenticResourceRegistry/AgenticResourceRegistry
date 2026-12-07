@@ -561,7 +561,9 @@ async def test_update_role_commits_refreshes_and_emits_exact_event(monkeypatch):
         _actor(UserRole.super_admin),
     )
 
-    _assert_statement(database.execute.await_args.args[0], select(User).where(User.id == TARGET_ID, live_users()))
+    _assert_statement(
+        database.execute.await_args.args[0], select(User).where(User.id == TARGET_ID, live_users()).with_for_update()
+    )
     assert target.role is UserRole.admin
     database.commit.assert_awaited_once_with()
     database.refresh.assert_awaited_once_with(target)
@@ -1019,7 +1021,8 @@ async def test_delete_user_scrubs_shell_commits_then_revokes_and_records_event(m
     # The row is never deleted: everything referencing this ID keeps resolving.
     database.delete.assert_not_awaited()
     _assert_statement(
-        database.execute.await_args_list[0].args[0], select(User).where(User.id == TARGET_ID, live_users())
+        database.execute.await_args_list[0].args[0],
+        select(User).where(User.id == TARGET_ID, live_users()).with_for_update(),
     )
     # Rows the database used to cascade-delete with the user are removed.
     executed = [call.args[0] for call in database.execute.await_args_list[1:]]
@@ -1239,4 +1242,36 @@ async def test_admin_cannot_mutate_higher_role_account(operation, monkeypatch):
     redis.eval.assert_not_awaited()
     redis.setex.assert_not_awaited()
     event.assert_not_awaited()
+    _assert_no_write(database)
+
+
+@pytest.mark.asyncio
+async def test_postgres_mutex_precedes_actor_refresh_and_target_lock(monkeypatch):
+    actor = _actor()
+    target = _target(role=UserRole.user)
+    database = _db(_one(None), _one(actor), _one(target))
+    database.get_bind.return_value = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+    monkeypatch.setattr(users, "emit_security_event", AsyncMock())
+
+    await users.update_user_role(TARGET_ID, UserRoleUpdate(role="reviewer"), database, actor)
+
+    statements = [call.args[0] for call in database.execute.await_args_list]
+    assert "pg_advisory_xact_lock" in str(statements[0])
+    _assert_statement(statements[1], select(User).where(User.id == ADMIN_ID, live_users()))
+    _assert_statement(statements[2], select(User).where(User.id == TARGET_ID, live_users()).with_for_update())
+    assert statements[1].get_execution_options()["populate_existing"] is True
+    assert statements[2].get_execution_options()["populate_existing"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fresh_actor", [None, _actor(UserRole.user)])
+async def test_actor_demoted_or_deleted_while_waiting_is_denied(fresh_actor):
+    database = _db(_one(None), _one(fresh_actor))
+    database.get_bind.return_value = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+    with pytest.raises(HTTPException) as error:
+        await users.update_user_role(TARGET_ID, UserRoleUpdate(role="user"), database, _actor())
+
+    assert error.value.status_code == 403
+    assert database.execute.await_count == 2  # mutex + actor; target was never looked up
     _assert_no_write(database)

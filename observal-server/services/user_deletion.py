@@ -31,6 +31,7 @@ from models.team import TeamMembership, TeamMembershipRequest
 from models.user import DELETED_AUTH_PROVIDER, DELETED_USER_NAME, User, UserRole, is_deleted_account, live_users
 from models.user_group import UserGroup
 from models.user_profile import RecommendationFeedback, UserWorkProfile
+from services.account_mutation_lock import lock_account_mutations
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,6 +57,10 @@ def _shell_identity(user_id) -> tuple[str, str]:
 
 
 _ADMIN_ROLES = (UserRole.admin, UserRole.super_admin)
+
+
+class UserAlreadyDeletedError(ValueError):
+    """The target became a deleted shell before this transaction acquired it."""
 
 
 class LastAdminError(Exception):
@@ -87,7 +92,13 @@ async def delete_user_account(db: AsyncSession, user: User) -> None:
     defence in depth rather than the only barrier.
     """
     if is_deleted_account(user):
-        raise ValueError("User is already deleted")
+        raise UserAlreadyDeletedError("User is already deleted")
+    # Take the common mutex before any target/all-admin row lock. A SCIM
+    # lookup may predate a promotion/deletion while this request was waiting.
+    if await lock_account_mutations(db):
+        await db.refresh(user, with_for_update=True)
+        if is_deleted_account(user):
+            raise UserAlreadyDeletedError("User is already deleted")
     await ensure_not_last_admin(db, user)
     for model, column in _ACCOUNT_ROWS:
         await db.execute(delete(model).where(getattr(model, column) == user.id))
