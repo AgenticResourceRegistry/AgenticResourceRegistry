@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
 # SPDX-FileCopyrightText: 2026 RAWx18 <rawx18.dev@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Goose harness adapter for agent config generation.
@@ -112,9 +113,6 @@ class GooseAdapter(BaseHarnessAdapter):
             "hooks": {event: [{"hooks": [entry]}]},
             "_note": f"Add to {_PLUGIN_DIR}/hooks/hooks.json",
         }
-
-    def format_hook_telemetry(self, hook_listing, server_url: str, platform: str) -> dict:
-        return _goose_hooks_config(platform)
 
     def format_config(self, ctx: ConfigContext) -> dict:
         optic.debug("format_config: agent={}", ctx.safe_name)
