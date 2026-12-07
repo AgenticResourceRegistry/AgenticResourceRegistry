@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from observal_cli.cmd_doctor import _cleanup_codex, _cleanup_cursor, _is_observal_push, _patch_codex, _patch_cursor
+from observal_cli.cmd_doctor import _cleanup_codex, _cleanup_cursor, _patch_codex, _patch_cursor
 from observal_cli.harness import ensure_loaded
+from observal_cli.shared.hook_ownership import is_observal_hook_handler
 
 OTHER = "python -m my_company.session_push --harness internal"
 OURS = "/usr/bin/python3 -I -m observal_cli.hooks.session_push"
@@ -116,7 +117,7 @@ def test_codex_cleanup_drops_a_group_left_empty(tmp_path: Path):
         (STALE, True),
         # The Windows launcher runs the module from -c code when it has to set the package root.
         (
-            '"C:/Python/python.exe" -I -c "import sys;sys.path.insert(0,x);'
+            '"C:/Python/python.exe" -I -c "import sys;sys.path.insert(0,\'C:/trusted/source\');'
             "import runpy;runpy.run_module('observal_cli.hooks.session_push',run_name='__main__')\"",
             True,
         ),
@@ -127,7 +128,7 @@ def test_codex_cleanup_drops_a_group_left_empty(tmp_path: Path):
     ],
 )
 def test_ownership_follows_the_module_the_command_runs(command: str, ours: bool):
-    assert _is_observal_push({"command": command}) is ours
+    assert is_observal_hook_handler({"command": command}) is ours
 
 
 def test_codex_cleanup_leaves_a_group_without_a_hooks_list_alone(tmp_path: Path):
@@ -148,4 +149,107 @@ def test_every_command_the_launcher_writes_counts_as_ours(env: dict[str, str] | 
     module = "observal_cli.hooks.session_push"
     # With an env the Windows form switches from -m to -c code, so both shapes are covered.
     for command in (launcher.posix_module_command(module), launcher.windows_module_command(module, env)):
-        assert _is_observal_push({"command": f"{command} --harness codex"}), command
+        assert is_observal_hook_handler({"command": f"{command} --harness codex"}), command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "python -m observal_cli.hooks.audit"',
+        "python -c \"print('python -m observal_cli.hooks.audit')\"",
+        "echo \"runpy.run_module('observal_cli.hooks.session_push')\"",
+        'python -m other_tool --description "python -m observal_cli.hooks.session_push"',
+        'python other_tool.py "-m observal_cli.hooks.session_push"',
+        "python -c \"import runpy;print('foreign');runpy.run_module('observal_cli.hooks.session_push',run_name='__main__')\"",
+        "python -m observal_cli.hooks.session_push && foreign_tool",
+        "foreign_tool; python -m observal_cli.hooks.session_push",
+        "python -m observal_cli.hooks.session_push | foreign_tool",
+        "python -c \"exec('import observal_cli.hooks.session_push')\"",
+    ],
+)
+@pytest.mark.parametrize("harness", ["cursor", "codex"])
+@pytest.mark.parametrize("operation", ["patch", "cleanup"])
+def test_ambiguous_foreign_handlers_survive(command, harness, operation, tmp_path):
+    foreign = {"command": command, "type": "command", "timeout": 17}
+    path = tmp_path / f".{harness}" / "hooks.json"
+    event = "stop" if harness == "cursor" else "Stop"
+    entries = [foreign] if harness == "cursor" else [{"matcher": "*", "hooks": [foreign], "custom": "keep"}]
+    write_json(path, {"hooks": {event: entries}})
+    functions = {
+        ("cursor", "patch"): _patch_cursor,
+        ("cursor", "cleanup"): _cleanup_cursor,
+        ("codex", "patch"): _patch_codex,
+        ("codex", "cleanup"): _cleanup_codex,
+    }
+    functions[harness, operation](dry_run=False)
+    result = read_hooks(path)[event]
+    assert result[0] == entries[0]
+    assert not is_observal_hook_handler(foreign)
+
+
+@pytest.mark.parametrize("installed", [False, True])
+@pytest.mark.parametrize("env", [None, {"OBSERVAL_AGENT_ID": "fixture-agent"}])
+def test_real_generated_platform_forms_are_owned(installed, env, monkeypatch):
+    from observal_cli.shared import launcher
+
+    monkeypatch.setattr(launcher, "importable_in_isolation", lambda: installed)
+    module = "observal_cli.hooks.session_push"
+    for command in (
+        launcher.module_command(module, env),
+        launcher.windows_module_command(module, env),
+        launcher.windows_powershell_module_command(module, env),
+    ):
+        assert is_observal_hook_handler({"command": f"{command} --harness codex"}), command
+
+
+@pytest.mark.parametrize("harness", ["cursor", "codex"])
+def test_patch_is_idempotent_and_dry_run_preserves_bytes(harness, tmp_path):
+    path = tmp_path / f".{harness}" / "hooks.json"
+    patch = _patch_cursor if harness == "cursor" else _patch_codex
+    cleanup = _cleanup_cursor if harness == "cursor" else _cleanup_codex
+    path.parent.mkdir(parents=True, exist_ok=True)
+    assert patch(dry_run=False) is True
+    before = path.read_bytes()
+    patch(dry_run=False)
+    assert path.read_bytes() == before
+    patch(dry_run=True)
+    cleanup(dry_run=True)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("harness", ["cursor", "codex"])
+def test_complete_quoted_invocations_do_not_count_as_installed_hooks(harness, tmp_path):
+    path = tmp_path / f".{harness}" / "hooks.json"
+    events = ["beforeSubmitPrompt", "stop"] if harness == "cursor" else ["UserPromptSubmit", "Stop"]
+    foreign = {"command": f'echo "python -m observal_cli.hooks.session_push --harness {harness}"'}
+    value = [foreign] if harness == "cursor" else [{"hooks": [foreign]}]
+    write_json(path, {"hooks": {event: value for event in events}})
+    patch = _patch_cursor if harness == "cursor" else _patch_codex
+
+    assert patch(dry_run=False) is True
+    for entries in read_hooks(path).values():
+        handlers = entries if harness == "cursor" else [h for group in entries for h in group["hooks"]]
+        assert foreign in handlers
+        assert sum(is_observal_hook_handler(h) for h in handlers) == 1
+
+
+@pytest.mark.parametrize("harness", ["cursor", "codex"])
+def test_patch_preserves_an_unsupported_event_structure(harness, tmp_path):
+    path = tmp_path / f".{harness}" / "hooks.json"
+    event = "stop" if harness == "cursor" else "Stop"
+    write_json(path, {"hooks": {event: {"custom": "preserve"}}})
+    before = path.read_bytes()
+    patch = _patch_cursor if harness == "cursor" else _patch_codex
+
+    assert patch(dry_run=False) is False
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("value", [None, "foreign", {"custom": "preserve"}])
+def test_codex_patch_preserves_malformed_matcher_groups(value, tmp_path):
+    path = tmp_path / ".codex/hooks.json"
+    odd = {"matcher": "*", "hooks": value, "metadata": "preserve"}
+    write_json(path, {"hooks": {"Stop": [odd]}})
+
+    assert _patch_codex(dry_run=False) is True
+    assert read_hooks(path)["Stop"][0] == odd

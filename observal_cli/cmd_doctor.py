@@ -41,6 +41,7 @@ from observal_cli.harness_specs.claude_code_hooks_spec import (
 )
 from observal_cli.render import OutputMode, esc, output_json
 from observal_cli.sessions.kiro import kiro_home
+from observal_cli.shared.hook_ownership import is_observal_hook_handler
 from observal_cli.shared.utils import (
     atomic_write,
 )
@@ -85,18 +86,6 @@ def _read_json_object(path: Path) -> dict:
     return data
 
 
-# Every Observal hook command runs a module from this package. A bare "session_push" match is not
-# enough: Cursor and Codex keep one hooks.json shared by every tool, so another tool's hook named
-# session_push would be deleted by patch and cleanup. The module has to be the one the command
-# runs, either through "-m" or, for the Windows launcher, through "-c" code calling run_module;
-# a command that only mentions the package in its text belongs to someone else.
-_OBSERVAL_HOOK_RUN = re.compile(r"""(?:-m['"]?\s+['"]?|run_module\(['"])observal_cli\.hooks\.""")
-
-
-def _is_observal_push(handler: object) -> bool:
-    return isinstance(handler, dict) and bool(_OBSERVAL_HOOK_RUN.search(str(handler.get("command", ""))))
-
-
 def _without_observal_push(groups: list) -> tuple[list, int]:
     """Codex matcher groups without Observal's handlers, and how many handlers were removed.
 
@@ -110,7 +99,7 @@ def _without_observal_push(groups: list) -> tuple[list, int]:
         if not isinstance(handlers, list):
             kept.append(group)
             continue
-        others = [h for h in handlers if not _is_observal_push(h)]
+        others = [h for h in handlers if not is_observal_hook_handler(h)]
         removed += len(handlers) - len(others)
         if len(others) == len(handlers):
             kept.append(group)
@@ -506,7 +495,7 @@ def _check_cursor(issues: list, warnings: list):
     for event in ("beforeSubmitPrompt", "stop"):
         entries = hooks.get(event, [])
         for e in entries:
-            if "hooks.session_push --harness cursor" in e.get("command", ""):
+            if is_observal_hook_handler(e) and "hooks.session_push --harness cursor" in e["command"]:
                 has_session_push = True
                 break
 
@@ -538,7 +527,7 @@ def _check_codex(issues: list, warnings: list):
                 for g in groups:
                     if isinstance(g, dict):
                         for h in g.get("hooks", []):
-                            if isinstance(h, dict) and "hooks.session_push --harness codex" in h.get("command", ""):
+                            if is_observal_hook_handler(h) and "hooks.session_push --harness codex" in h["command"]:
                                 has_session_push = True
                                 break
 
@@ -1226,7 +1215,7 @@ def _cleanup_cursor(dry_run: bool) -> bool:
     for event, entries in list(hooks.items()):
         if not isinstance(entries, list):
             continue
-        cleaned = [h for h in entries if not _is_observal_push(h)]
+        cleaned = [h for h in entries if not is_observal_hook_handler(h)]
         if len(cleaned) < len(entries):
             removed_events.append(f"{event} ({len(entries) - len(cleaned)} removed)")
             if not dry_run:
@@ -1640,11 +1629,19 @@ def _patch_cursor(dry_run: bool) -> bool:
 
     # Check if already patched
     existing_hooks = existing.get("hooks", {})
+    if not isinstance(existing_hooks, dict) or any(
+        event in existing_hooks and not isinstance(existing_hooks[event], list)
+        for event in ("beforeSubmitPrompt", "stop")
+    ):
+        rprint("  [yellow]Unsupported existing hook structure; preserved without changes[/yellow]")
+        return False
     needs_update = False
 
     for event in ("beforeSubmitPrompt", "stop"):
         entries = existing_hooks.get(event, [])
-        has_observal = any("hooks.session_push --harness cursor" in e.get("command", "") for e in entries)
+        has_observal = any(
+            is_observal_hook_handler(e) and "hooks.session_push --harness cursor" in e["command"] for e in entries
+        )
         if not has_observal:
             needs_update = True
             break
@@ -1657,7 +1654,7 @@ def _patch_cursor(dry_run: bool) -> bool:
     merged_hooks = existing_hooks.copy()
     for event, desired_entries in desired["hooks"].items():
         current = merged_hooks.get(event, [])
-        cleaned = [h for h in current if not _is_observal_push(h)]
+        cleaned = [h for h in current if not is_observal_hook_handler(h)]
         merged_hooks[event] = cleaned + desired_entries
 
     result = {"version": 1, "hooks": merged_hooks}
@@ -1763,15 +1760,21 @@ def _patch_codex(dry_run: bool) -> bool:
 
     # Check if already patched
     existing_hooks = existing.get("hooks", {})
+    if not isinstance(existing_hooks, dict) or any(
+        event in existing_hooks and not isinstance(existing_hooks[event], list)
+        for event in ("UserPromptSubmit", "Stop")
+    ):
+        rprint("  [yellow]Unsupported existing hook structure; preserved without changes[/yellow]")
+        return False
     needs_update = False
 
     for event in ("UserPromptSubmit", "Stop"):
         groups = existing_hooks.get(event, [])
         has_observal = any(
-            "hooks.session_push --harness codex" in h.get("command", "")
+            is_observal_hook_handler(h) and "hooks.session_push --harness codex" in h["command"]
             for g in groups
-            if isinstance(g, dict)
-            for h in g.get("hooks", [])
+            if isinstance(g, dict) and isinstance(g.get("hooks"), list)
+            for h in g["hooks"]
             if isinstance(h, dict)
         )
         if not has_observal:
