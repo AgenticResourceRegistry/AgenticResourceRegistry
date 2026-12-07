@@ -530,6 +530,42 @@ jobs:
           scan-args: |-
             --lockfile=pnpm-lock.yaml
 
+  admin-boundary-postgres:
+    name: admin-boundary-postgres
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: observal_priority_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - name: Test real admin role and deletion interleavings
+        env:
+          OBSERVAL_AUDIT_INTEGRATION: '1'
+          DATABASE_URL: postgresql+asyncpg://postgres:fixture-postgres@127.0.0.1:5432/observal_priority_test
+          REDIS_URL: redis://127.0.0.1:6379/0
+          CLICKHOUSE_URL: clickhouse://127.0.0.1:1/observal
+          JWT_KEY_DIR: /tmp/observal-priority-fixture-keys
+          SECRET_KEY: fixture-secret-for-isolated-github-runner-only
+        working-directory: observal-server
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d observal_priority_test -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
+          uv run --python 3.12 pytest ../tests/test_admin_account_concurrency_postgres.py ../tests/test_admin_account_boundary_http.py -q
+
   release-policy:
     name: release-policy
     runs-on: ubuntu-latest

@@ -41,7 +41,12 @@ from services.security_events import (
     Severity,
     emit_security_event,
 )
-from services.user_deletion import LastAdminError, delete_user_account, revoke_deleted_user_tokens
+from services.user_deletion import (
+    LastAdminError,
+    UserAlreadyDeletedError,
+    delete_user_account,
+    revoke_deleted_user_tokens,
+)
 from services.username_generator import generate_unique_username
 
 logger = logging.getLogger("observal.scim")
@@ -299,6 +304,13 @@ async def delete_user(
     # shell so authored records and telemetry keep resolving.
     try:
         await delete_user_account(db, user)
+    except UserAlreadyDeletedError:
+        await db.rollback()
+        return JSONResponse(
+            status_code=404,
+            content=format_scim_error(404, "User not found"),
+            media_type=SCIM_CONTENT_TYPE,
+        )
     except LastAdminError as error:
         await db.rollback()
         return JSONResponse(

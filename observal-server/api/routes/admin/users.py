@@ -24,6 +24,7 @@ from schemas.admin import (
     UserDepartmentUpdate,
     UserRoleUpdate,
 )
+from services.account_mutation_lock import lock_account_mutations
 from services.security_events import EventType, SecurityEvent, Severity, emit_security_event
 from services.token_revocation import revoke_user_tokens
 from services.user_deletion import LastAdminError, delete_user_account, revoke_deleted_user_tokens
@@ -33,6 +34,29 @@ from ._router import router
 from .helpers import _generate_unique_password
 
 # ── User Management ──────────────────────────────────────
+
+
+def _require_manageable_user(actor: User, target: User) -> None:
+    """Admins may manage peer/lower-role accounts, never higher-role accounts."""
+    if (
+        actor.role not in ROLE_HIERARCHY
+        or target.role not in ROLE_HIERARCHY
+        or ROLE_HIERARCHY[target.role] < ROLE_HIERARCHY[actor.role]
+    ):
+        raise HTTPException(status_code=403, detail="Cannot manage a user with a higher role than your own")
+
+
+async def _lock_admin_mutation(db: AsyncSession, actor: User) -> User:
+    """Refresh permissions after waiting; the mutex precedes every row lock."""
+    if not await lock_account_mutations(db):
+        return actor
+    result = await db.execute(
+        select(User).where(User.id == actor.id, live_users()).execution_options(populate_existing=True)
+    )
+    fresh_actor = result.scalar_one_or_none()
+    if fresh_actor is None or fresh_actor.role not in (UserRole.admin, UserRole.super_admin):
+        raise HTTPException(status_code=403, detail="Admin permissions are no longer valid")
+    return fresh_actor
 
 
 @router.get("/users", response_model=list[UserAdminResponse])
@@ -119,7 +143,7 @@ async def update_user_role(
     except ValueError:
         raise HTTPException(status_code=422, detail=f"Invalid role. Must be one of: {[r.value for r in UserRole]}")
 
-    from api.deps import ROLE_HIERARCHY
+    current_user = await _lock_admin_mutation(db, current_user)
 
     if ROLE_HIERARCHY.get(new_role, 999) < ROLE_HIERARCHY[current_user.role]:
         raise HTTPException(status_code=403, detail="Cannot assign a role higher than your own")
@@ -127,11 +151,14 @@ async def update_user_role(
     if user_id == current_user.id and new_role != current_user.role:
         raise HTTPException(status_code=400, detail="Cannot change your own role")
 
-    stmt = select(User).where(User.id == user_id, live_users())
+    stmt = (
+        select(User).where(User.id == user_id, live_users()).with_for_update().execution_options(populate_existing=True)
+    )
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    _require_manageable_user(current_user, user)
     old_role = user.role.value
     user.role = new_role
     await db.commit()
@@ -223,11 +250,16 @@ async def reset_user_password(
     a secure random password that doesn't collide with existing hashes.
     """
     optic.trace("user_id={}", user_id)
-    stmt = select(User).where(User.id == user_id, live_users())
+    current_user = await _lock_admin_mutation(db, current_user)
+
+    stmt = (
+        select(User).where(User.id == user_id, live_users()).with_for_update().execution_options(populate_existing=True)
+    )
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    _require_manageable_user(current_user, user)
 
     if req.generate:
         new_password = await _generate_unique_password(db)
@@ -287,11 +319,16 @@ async def delete_user(
     if user_id == current_user.id:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
 
-    stmt = select(User).where(User.id == user_id, live_users())
+    current_user = await _lock_admin_mutation(db, current_user)
+
+    stmt = (
+        select(User).where(User.id == user_id, live_users()).with_for_update().execution_options(populate_existing=True)
+    )
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    _require_manageable_user(current_user, user)
 
     deleted_user_email = user.email
     deleted_user_id = str(user.id)
