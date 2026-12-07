@@ -549,3 +549,29 @@ jobs:
         run: |
           python3 tools/check_release_policy.py
           python3 -m unittest discover -s tests/release -v
+
+  typer-compatibility:
+    name: typer (${{ matrix.typer }}, Python ${{ matrix.python }})
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.14']
+        typer: ['0.24.1', '0.25.0', '0.26.0', '0.27.0', '0.28.0', '0.29.0']
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - name: Verify real Typer error and command contracts
+        working-directory: observal-server
+        env:
+          OBSERVAL_EXPECTED_TYPER_VERSION: ${{ matrix.typer }}
+          GITHUB_ACTIONS: 'true'
+        run: |
+          uv run --python '${{ matrix.python }}' --with 'typer==${{ matrix.typer }}' pytest \
+            ../tests/test_cli_errors.py ../tests/test_cli_doctor_commands.py \
+            ../tests/test_cmd_agent_coverage.py ../tests/test_cmd_inbox_coverage.py \
+            ../tests/test_cmd_logs.py ../tests/test_cmd_ops.py ../tests/test_cmd_team_coverage.py \
+            ../tests/test_cmd_pull_coverage.py ../observal_cli/tests/test_cmd_component_submit_flags.py -q

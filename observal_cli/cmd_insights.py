@@ -36,7 +36,6 @@ insights_app = typer.Typer(
         "Examples:\n"
         "  observal ops insights list alice/my-agent\n"
         "  observal ops insights show alice/my-agent latest\n"
-        "  observal ops insights generate alice/my-agent\n"
         "  observal ops insights generate --component skill alice/review"
     )
 )
@@ -184,7 +183,11 @@ def insights_activity(
     version: str | None = typer.Option(None, "--version", "-v", help="Exact component version"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """Show current verified presence, usage and coverage before generating a report."""
+    """Show current verified presence, usage and coverage before generating a report.
+
+    Examples:
+        observal ops insights activity --component skill alice/review --output json
+    """
     with _progress(output, "Fetching component activity..."):
         params = {"period_days": period_days}
         if version:
@@ -249,7 +252,11 @@ def insights_sessions(
     cursor: str | None = typer.Option(None, "--cursor", help="Opaque cursor returned by the previous page"),
     output: OutputMode = typer.Option("table", "--output", "-o"),
 ):
-    """List verified-present sessions and their published component evidence."""
+    """List verified-present sessions and their published component evidence.
+
+    Examples:
+        observal ops insights sessions --component skill alice/review --output json
+    """
     params: dict[str, str | int] = {"period_days": period_days, "limit": limit}
     if version:
         params["component_version_id"] = _component_version_id(component, version)

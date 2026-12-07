@@ -1690,3 +1690,22 @@ def test_cli_error_exits_with_its_contract_code_without_the_root_group():
 
     assert isinstance(CliError(ErrorCategory.VALIDATION, "x", operation="y"), typer.Exit)
     assert CliRunner().invoke(sub, ["go"]).exit_code == ExitCode.VALIDATION
+
+
+def test_matrix_runs_the_requested_typer_version():
+    expected = os.environ.get("OBSERVAL_EXPECTED_TYPER_VERSION")
+    if expected:
+        assert importlib.metadata.version("typer") == expected
+
+
+def test_declared_typer_range_matches_the_verified_support_floor():
+    import tomllib
+
+    from packaging.requirements import Requirement
+
+    project = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
+    requirement = next(Requirement(value) for value in project["project"]["dependencies"] if value.startswith("typer"))
+    assert "0.12.0" not in requirement.specifier
+    assert "0.24.1" in requirement.specifier
+    assert "0.29.0" in requirement.specifier
+    assert "0.30.0" not in requirement.specifier

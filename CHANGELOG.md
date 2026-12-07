@@ -45,7 +45,7 @@ All notable changes to this project will be documented in this file.
 ### Fixes
 
 - ignore malformed capability-lock entries when creating agents and attributing session resources (#2026)
-- support Typer 0.26 through 0.29: declining a confirmation prints `Aborted!` again instead of an unexpected error, `CliError` keeps its contract exit code outside the root command group, and Typer 0.29 no longer crashes the JSON-mode check, so the Typer cap moves to below 0.30
+- support Typer 0.26 through 0.29: declining a confirmation prints `Aborted!` again instead of an unexpected error, `CliError` keeps its contract exit code outside the root command group, and Typer 0.29 no longer crashes the JSON-mode check, so the supported range is 0.24.1 to below 0.30 with a compatibility CI matrix
 - create missing custom POSIX installer directories and report unavailable privilege escalation clearly (#2028)
 - accept Kiro universal array hooks across doctor, scan, inventory, and agent profile rewrites; preserve user hooks and skip unreadable profiles (#2015, #2024)
 - install and refresh array-based Kiro registry hook files without duplicating named entries or replacing unrelated hooks (#2020)

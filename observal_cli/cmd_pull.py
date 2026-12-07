@@ -3479,7 +3479,6 @@ def register_pull(app: typer.Typer):
 
         Examples:
           observal agent pull my-agent --harness claude-code --no-prompt
-          observal agent pull my-agent --harness claude-code --no-prompt --upgrade
           observal agent pull my-agent --harness cursor --version 1.2.0 --strict
           observal agent pull my-agent --harness claude-code --hooks=settings --dry-run
         """
