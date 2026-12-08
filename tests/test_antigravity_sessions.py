@@ -7,8 +7,12 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from observal_cli.sessions.antigravity import (
     find_antigravity_jsonl,
@@ -16,8 +20,10 @@ from observal_cli.sessions.antigravity import (
     resolve_session_id,
 )
 from observal_cli.shared.utils import (
+    _debug,
     resolve_antigravity_config_dir,
     resolve_antigravity_dir,
+    resolve_wsl_windows_home,
 )
 
 # ── resolve_antigravity_dir ───────────────────────────────────────────────────
@@ -79,6 +85,43 @@ class TestResolveAntigravityConfigDir:
         mock_wsl.return_value = wsl_home
         result = resolve_antigravity_config_dir(tmp_path)
         assert result == config_dir
+
+
+# ── resolve_wsl_windows_home ──────────────────────────────────────────────────
+
+
+class TestResolveWslWindowsHome:
+    @patch("observal_cli.shared.utils._debug")
+    @patch("pathlib.Path.is_dir", side_effect=PermissionError("denied"))
+    @patch("subprocess.check_output", side_effect=FileNotFoundError("cmd.exe"))
+    def test_lookup_errors_return_none_and_log_debug(self, _mock_run, _mock_is_dir, mock_debug):
+        assert resolve_wsl_windows_home() is None
+        assert mock_debug.call_count == 2
+        for call in mock_debug.call_args_list:
+            assert "error={}" in call.args[0]
+        assert [c.args[1] for c in mock_debug.call_args_list] == ["FileNotFoundError", "PermissionError"]
+
+    @patch("observal_cli.shared.utils._debug")
+    @patch("pathlib.Path.is_dir", return_value=False)
+    @patch(
+        "subprocess.check_output",
+        side_effect=subprocess.CalledProcessError(1, ["cmd.exe"], output="C:\\Users\\secret"),
+    )
+    def test_cmd_exe_failure_falls_back_without_logging_output(self, _mock_run, _mock_is_dir, mock_debug):
+        assert resolve_wsl_windows_home() is None
+        mock_debug.assert_called_once_with("WSL home lookup via cmd.exe failed: error={}", "CalledProcessError")
+        assert "secret" not in repr(mock_debug.call_args_list)
+
+    @patch("observal_cli.shared.utils._debug")
+    @patch("subprocess.check_output", side_effect=RuntimeError("boom"))
+    def test_unexpected_error_propagates(self, _mock_run, mock_debug):
+        with pytest.raises(RuntimeError, match="boom"):
+            resolve_wsl_windows_home()
+        mock_debug.assert_not_called()
+
+    def test_debug_is_noop_without_loguru(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "loguru", None)
+        assert _debug("WSL home lookup failed: error={}", "OSError") is None
 
 
 # ── find_antigravity_jsonl ────────────────────────────────────────────────────
