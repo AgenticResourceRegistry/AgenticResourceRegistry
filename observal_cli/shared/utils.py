@@ -16,6 +16,8 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from loguru import logger as optic
+
 # ---------------------------------------------------------------------------
 # Name sanitization
 # ---------------------------------------------------------------------------
@@ -79,8 +81,11 @@ def resolve_wsl_windows_home() -> Path | None:
         p = Path(wsl_path)
         if p.is_dir():
             return p
-    except Exception:
-        pass
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        # Expected on non-WSL machines. ValueError covers undecodable output and
+        # embedded NULs. Log only the exception type: the message can carry the
+        # Windows profile path.
+        optic.debug("WSL home lookup via cmd.exe failed: error={}", type(exc).__name__)
 
     # Method 2: scan /mnt/c/Users/ for a directory matching the Linux username
     try:
@@ -97,8 +102,8 @@ def resolve_wsl_windows_home() -> Path | None:
             for candidate in mnt_users.iterdir():
                 if candidate.is_dir() and candidate.name not in ("Public", "Default", "All Users", "Default User"):
                     return candidate
-    except Exception:
-        pass
+    except OSError as exc:
+        optic.debug("WSL home lookup via /mnt/c/Users failed: error={}", type(exc).__name__)
 
     return None
 

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ from observal_cli.sessions.antigravity import (
 from observal_cli.shared.utils import (
     resolve_antigravity_config_dir,
     resolve_antigravity_dir,
+    resolve_wsl_windows_home,
 )
 
 # ── resolve_antigravity_dir ───────────────────────────────────────────────────
@@ -79,6 +81,32 @@ class TestResolveAntigravityConfigDir:
         mock_wsl.return_value = wsl_home
         result = resolve_antigravity_config_dir(tmp_path)
         assert result == config_dir
+
+
+# ── resolve_wsl_windows_home ──────────────────────────────────────────────────
+
+
+class TestResolveWslWindowsHome:
+    @patch("observal_cli.shared.utils.optic")
+    @patch("pathlib.Path.is_dir", side_effect=PermissionError("denied"))
+    @patch("subprocess.check_output", side_effect=FileNotFoundError("cmd.exe"))
+    def test_lookup_errors_return_none_and_log_debug(self, _mock_run, _mock_is_dir, mock_optic):
+        assert resolve_wsl_windows_home() is None
+        assert mock_optic.debug.call_count == 2
+        for call in mock_optic.debug.call_args_list:
+            assert "error={}" in call.args[0]
+        assert [c.args[1] for c in mock_optic.debug.call_args_list] == ["FileNotFoundError", "PermissionError"]
+
+    @patch("observal_cli.shared.utils.optic")
+    @patch("pathlib.Path.is_dir", return_value=False)
+    @patch(
+        "subprocess.check_output",
+        side_effect=subprocess.CalledProcessError(1, ["cmd.exe"], output="C:\\Users\\secret"),
+    )
+    def test_cmd_exe_failure_falls_back_without_logging_output(self, _mock_run, _mock_is_dir, mock_optic):
+        assert resolve_wsl_windows_home() is None
+        mock_optic.debug.assert_called_once_with("WSL home lookup via cmd.exe failed: error={}", "CalledProcessError")
+        assert "secret" not in repr(mock_optic.debug.call_args_list)
 
 
 # ── find_antigravity_jsonl ────────────────────────────────────────────────────
