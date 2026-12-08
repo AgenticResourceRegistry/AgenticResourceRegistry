@@ -16,7 +16,19 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from loguru import logger as optic
+
+def _debug(message: str, *args: object) -> None:
+    """Emit a debug record via loguru, or do nothing if it is unavailable.
+
+    Imported lazily: hooks import this module under interpreters that may only
+    have the standard library.
+    """
+    try:
+        from loguru import logger as optic
+    except ImportError:
+        return
+    optic.debug(message, *args)
+
 
 # ---------------------------------------------------------------------------
 # Name sanitization
@@ -85,7 +97,7 @@ def resolve_wsl_windows_home() -> Path | None:
         # Expected on non-WSL machines. ValueError covers undecodable output and
         # embedded NULs. Log only the exception type: the message can carry the
         # Windows profile path.
-        optic.debug("WSL home lookup via cmd.exe failed: error={}", type(exc).__name__)
+        _debug("WSL home lookup via cmd.exe failed: error={}", type(exc).__name__)
 
     # Method 2: scan /mnt/c/Users/ for a directory matching the Linux username
     try:
@@ -103,7 +115,7 @@ def resolve_wsl_windows_home() -> Path | None:
                 if candidate.is_dir() and candidate.name not in ("Public", "Default", "All Users", "Default User"):
                     return candidate
     except OSError as exc:
-        optic.debug("WSL home lookup via /mnt/c/Users failed: error={}", type(exc).__name__)
+        _debug("WSL home lookup via /mnt/c/Users failed: error={}", type(exc).__name__)
 
     return None
 
