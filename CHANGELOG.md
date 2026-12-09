@@ -62,6 +62,7 @@ All notable changes to this project will be documented in this file.
 - require global review before a teamspace becomes public
 - let approved public teamspace owners and reviewers decide all team content
 - move the inbox filter rail to the right
+- keep opened notifications visible in the web Inbox after they are marked read and leave the Unread list
 - require explicit Kiro session identity and keep aged recovery non-final
 - avoid duplicate bundled Observal skill conflicts when Codex and Pi are installed together ([#1601](https://github.com/Observal/Observal/issues/1601))
 - let `observal auth login` sign in with Google or GitHub through `--provider`, and ask which provider a bare `--sso` should use instead of always sending it to OIDC ([#1771](https://github.com/Observal/Observal/issues/1771))
