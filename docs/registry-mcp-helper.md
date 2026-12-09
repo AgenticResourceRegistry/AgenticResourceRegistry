@@ -30,6 +30,29 @@ For an owned stdio server, an illustrative `mcp.json` is:
 
 Replace the executable/arguments with your real reviewed configuration. For a remote server, use its correct URL/transport and input declarations. Do not put actual tokens, passwords, or private connection strings in a submitted config.
 
+A worked remote example is Floo, a hosted Streamable HTTP server. Its harness config names the transport and URL and references the API key through a `$FLOO_KEY` placeholder instead of a literal secret:
+
+```json
+{
+  "mcpServers": {
+    "floo": {
+      "type": "streamable-http",
+      "url": "https://api.getfloo.com/mcp",
+      "headers": { "Authorization": "Bearer $FLOO_KEY" }
+    }
+  }
+}
+```
+
+The same listing is checked in as a ready-to-submit bulk file at `examples/floo-mcp.json`, with the category, harness list, header and environment-variable declarations, and setup instructions filled in:
+
+```bash
+observal registry bulk submit --from-file examples/floo-mcp.json --dry-run --output json
+observal registry bulk submit --from-file examples/floo-mcp.json --yes --output json
+```
+
+The dry run validates the file structure without contacting the submission endpoint. Floo is a third-party hosted service, so the listing describes its public endpoint only; a live tool call still needs the user's own Floo API key (or OAuth) at install time.
+
 The CLI detects some environment/header placeholders and dependency names. That is best-effort parsing, not proof every required input was found. Inspect the returned input declarations and setup instructions yourself.
 
 ## Save and inspect a draft

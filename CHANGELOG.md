@@ -29,6 +29,7 @@ All notable changes to this project will be documented in this file.
 - migrate Pi telemetry extensions installed before version tracking, keeping a `.bak` copy (#1602)
 - remove a local Pi extension that duplicates a configured `npm:observal-pi`, which sent every session twice (#1602)
 - add an authenticated JSON API escape hatch and mixed Registry component bulk submission
+- add a checked-in Floo MCP server bulk submission example (`examples/floo-mcp.json`) and a worked remote Streamable HTTP example in the MCP publishing guide
 - standardize dedicated list JSON output with `items`, `total`, `page`, and `page_size`
 - make mutation retry behavior explicit and reserve automatic transient retries for reads
 

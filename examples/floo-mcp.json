@@ -1,0 +1,41 @@
+{
+  "components": [
+    {
+      "category": "cloud-platforms",
+      "description": "Floo - build and run production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP.",
+      "environment_variables": [
+        {
+          "description": "Your Floo API key, supplied at install time and sent as the Authorization header.",
+          "name": "FLOO_KEY",
+          "required": true
+        }
+      ],
+      "headers": [
+        {
+          "description": "Bearer <redacted> with your Floo API key (the FLOO_KEY value). OAuth is also supported. Never put a real key in a submitted file.",
+          "name": "Authorization",
+          "required": true
+        }
+      ],
+      "name": "floo",
+      "owner": "floo",
+      "setup_instructions": "Get a Floo API key from https://getfloo.com and keep it available as FLOO_KEY. Submit this file with: observal registry bulk submit --from-file examples/floo-mcp.json --dry-run --output json, then again without --dry-run. After the listing is approved, install it with: observal registry mcp install YOUR_NAMESPACE/floo --harness claude-code. The installer prompts for the Authorization header value; paste the key there instead of editing it into any file. Docs: https://getfloo.com/docs/guides/mcp",
+      "supported_harnesses": [
+        "claude-code",
+        "codex",
+        "cursor",
+        "copilot",
+        "copilot-cli",
+        "opencode",
+        "kiro",
+        "pi",
+        "goose"
+      ],
+      "transport": "streamable-http",
+      "type": "mcp",
+      "url": "https://api.getfloo.com/mcp",
+      "version": "1.0.0",
+      "visibility": "public"
+    }
+  ]
+}
