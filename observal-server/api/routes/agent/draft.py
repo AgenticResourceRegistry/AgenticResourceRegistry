@@ -434,10 +434,25 @@ async def start_edit_agent(
         AgentStatus.changes_requested,
     ):
         raise HTTPException(status_code=400, detail=f"Cannot edit: agent version is '{version.status.value}'")
-    # Re-fetch with row-level lock to prevent TOCTOU race
+    # Re-fetch with a row-level lock to prevent a TOCTOU race. populate_existing
+    # forces the identity-mapped object to be refreshed under the lock, so a lock
+    # held by a concurrent author is visible before we try to acquire it.
     version = (
-        await db.execute(select(AgentVersion).where(AgentVersion.id == version.id).with_for_update())
+        await db.execute(
+            select(AgentVersion)
+            .where(AgentVersion.id == version.id)
+            .execution_options(populate_existing=True)
+            .with_for_update()
+        )
     ).scalar_one()
+    # The status may have changed while this transaction waited for the row lock.
+    if version.status not in (
+        AgentStatus.pending,
+        AgentStatus.draft,
+        AgentStatus.rejected,
+        AgentStatus.changes_requested,
+    ):
+        raise HTTPException(status_code=409, detail="Agent version changed while acquiring the edit lock")
     acquire_edit_lock(version, current_user.id)
     await db.commit()
     return {"status": "locked"}

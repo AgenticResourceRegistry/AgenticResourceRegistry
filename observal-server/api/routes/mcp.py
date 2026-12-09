@@ -574,8 +574,25 @@ async def start_edit_mcp(
         ListingStatus.changes_requested,
     ):
         raise HTTPException(status_code=400, detail=f"Cannot edit: listing is '{ver.status.value}'")
-    # Re-fetch with row-level lock to prevent TOCTOU race
-    ver = (await db.execute(select(McpVersion).where(McpVersion.id == ver.id).with_for_update())).scalar_one()
+    # Re-fetch with a row-level lock to prevent a TOCTOU race. populate_existing
+    # forces the identity-mapped object to be refreshed under the lock, so a lock
+    # held by a concurrent author is visible before we try to acquire it.
+    ver = (
+        await db.execute(
+            select(McpVersion)
+            .where(McpVersion.id == ver.id)
+            .execution_options(populate_existing=True)
+            .with_for_update()
+        )
+    ).scalar_one()
+    # The status may have changed while this transaction waited for the row lock.
+    if ver.status not in (
+        ListingStatus.pending,
+        ListingStatus.draft,
+        ListingStatus.rejected,
+        ListingStatus.changes_requested,
+    ):
+        raise HTTPException(status_code=409, detail="Version changed while acquiring the edit lock")
     acquire_edit_lock(ver, current_user.id)
     await commit_or_name_conflict(db, "listing")
     return {"status": "locked"}
