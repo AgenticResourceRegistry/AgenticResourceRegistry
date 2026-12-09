@@ -1523,6 +1523,7 @@ class TestEditingLocks:
         stmt = db.execute.await_args.args[0]
         assert "WHERE mcp_versions.id =" in _sql(stmt)
         assert _sql(stmt).endswith("FOR UPDATE")
+        assert stmt.get_execution_options().get("populate_existing") is True
         assert stmt.compile().params["id_1"] == VERSION_ID
         assert locked.is_editing is True
         assert locked.editing_by == USER_ID
