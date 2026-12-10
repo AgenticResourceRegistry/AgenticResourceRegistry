@@ -486,26 +486,32 @@ class TestHarnessDiagnosisState:
             (None, "not valid JSON", None),
             ({"observal-telemetry": []}, None, "not installed"),
             ({"observal-telemetry": {"PreInvocation": "invalid"}}, None, "not installed"),
+            # A command that only carries the module name is not the command this CLI would write,
+            # so it is not proof the hook starts.
             (
                 {"observal-telemetry": {"Stop": [{"command": "antigravity_session_push"}]}},
                 None,
-                None,
+                "out of date",
             ),
+            ("current", None, None),
         ],
     )
     def test_antigravity_hook_states(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        data: dict | None,
+        data: dict | str | None,
         issue: str | None,
         warning: str | None,
     ):
+        from observal_cli.harness_specs.antigravity_hooks_spec import build_antigravity_hooks
         from observal_cli.shared import utils
 
         config_dir = tmp_path / ".gemini" / "config"
         config_dir.mkdir(parents=True)
         hooks_path = config_dir / "hooks.json"
+        if data == "current":
+            data = build_antigravity_hooks()
         if data is None:
             hooks_path.write_text("invalid", encoding="utf-8")
         else:

@@ -706,18 +706,29 @@ def _check_antigravity(issues: list, warnings: list):
         )
         return
 
+    from observal_cli.harness_specs.antigravity_hooks_spec import build_antigravity_hooks
+
+    desired = build_antigravity_hooks()["observal-telemetry"]
     has_hook = False
+    stale = False
     for evt in ("PreInvocation", "Stop"):
         handlers = group.get(evt, [])
         if isinstance(handlers, list):
             for h in handlers:
-                if "antigravity_session_push" in h.get("command", ""):
+                command = h.get("command", "")
+                if "antigravity_session_push" not in command:
+                    continue
+                # An older CLI wrote this command with an unquoted interpreter path, so the name
+                # alone does not show the hook can start.
+                if any(command == want["command"] for want in desired[evt]):
                     has_hook = True
                     break
+                stale = True
 
     if not has_hook:
+        reason = "out of date" if stale else "not installed"
         warnings.append(
-            "Antigravity session push hooks not installed. "
+            f"Antigravity session push hooks {reason}. "
             "Run `observal doctor patch --harness antigravity` to inject them."
         )
 
@@ -1671,15 +1682,18 @@ def _patch_antigravity(dry_run: bool) -> bool:
     if hooks_path.exists():
         existing = _read_json_object(hooks_path)
 
-    if _OBSERVAL_HOOK_NAME in existing:
+    # Compare the command, not only the name: an older CLI wrote this group with an unquoted
+    # interpreter path, and a name match would leave that broken command in place for good.
+    if existing.get(_OBSERVAL_HOOK_NAME) == desired[_OBSERVAL_HOOK_NAME]:
         rprint("  [dim]Already up to date[/dim]")
         return False
 
+    stale = _OBSERVAL_HOOK_NAME in existing
     existing.update(desired)
     if not dry_run:
         atomic_write(hooks_path, json.dumps(existing, indent=2) + "\n")
 
-    verb = "Would install" if dry_run else "Installed"
+    verb = ("Would update" if dry_run else "Updated") if stale else ("Would install" if dry_run else "Installed")
     rprint(f"  {verb} hooks in {esc(hooks_path)}")
     return True
 
