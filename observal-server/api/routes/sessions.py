@@ -7,6 +7,7 @@
 # SPDX-FileCopyrightText: 2026 SrihariLegend <sriharilegend23@gmail.com>
 # SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
 # SPDX-FileCopyrightText: 2026 tsitu0 <tomsitu0102@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Session listing and detail endpoints - backed by session_events table.
@@ -49,14 +50,22 @@ def _harness_id(value: str) -> str:
     return value
 
 
-async def _ch_json(sql: str, params: dict | None = None) -> list[dict]:
+async def _ch_json(sql: str, params: dict | None = None, *, strict: bool = False) -> list[dict]:
+    """Run a query and return its rows. A failure reads as no rows unless *strict*.
+
+    Most callers can show an empty page when ClickHouse is down. A caller whose answer depends on
+    telling "no rows" from "could not ask" passes ``strict=True`` and gets a 503 instead.
+    """
     optic.trace("sql={}, params={}", sql, params)
     try:
         r = await _query(f"{sql} FORMAT JSON", params)
         if r.status_code == 200:
             return r.json().get("data", [])
+        optic.warning("clickhouse_query_failed: status {}", r.status_code)
     except Exception as e:
         optic.warning("clickhouse_query_failed: {}", e)
+    if strict:
+        raise HTTPException(status_code=503, detail="Session history is temporarily unavailable. Try again.")
     return []
 
 
@@ -483,9 +492,30 @@ async def get_session(
     max_offset = max(source_offsets) if source_offsets else (after_offset or 0)
 
     # Parse raw events through the session parser for rich rendering
-    from services.session_parsers import parse_raw_events
+    from services.session_parsers import pairing_context_windows, pairing_state_known, parse_raw_events
 
-    events = parse_raw_events(rows)
+    # An incremental read starts mid-transcript. A parser that pairs lines (a Codex prompt and its
+    # echo) gets the rows before the cursor, back to a line that resets pairing or to the start of
+    # the session, so a pair split across two reads is neither shown twice nor wrongly joined to an
+    # older prompt. Reached only when there are new rows, so an empty poll costs no extra query.
+    context: list[dict] = []
+    for window in pairing_context_windows(harness) if after_offset is not None else ():
+        context_params = {**params, "param_context_rows": str(window)}
+        fetched = await _ch_json(
+            "SELECT line_offset, raw_line, harness FROM session_events FINAL "
+            "WHERE session_id = {sid:String} AND "
+            + identity_filter
+            + "AND rendered = 1 AND line_offset <= {offset:UInt32} "
+            "ORDER BY line_offset DESC LIMIT {context_rows:UInt32}",
+            context_params,
+            # An empty result here means "this is the start of the session". A failed query must not
+            # pass for that: the prompt would be shown twice and the cursor would move past it.
+            strict=True,
+        )
+        context = fetched[::-1]
+        if pairing_state_known(harness, context, window):
+            break
+    events = parse_raw_events(rows, context=context) if context else parse_raw_events(rows)
 
     # sub_rows_all was fetched concurrently above alongside the main query.
     # Each subagent's first row carries parent_uuid pointing at the Agent

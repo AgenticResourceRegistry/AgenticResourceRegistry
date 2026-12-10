@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for the Codex trace-viewer parser and ingest classifier."""
@@ -9,7 +10,7 @@ import json
 
 import pytest
 
-from services.session_parsers import parse_raw_events
+from services.session_parsers import pairing_context_windows, pairing_state_known, parse_raw_events
 from services.session_parsers.ingest_classify import _classify_codex, _preview_codex
 
 
@@ -143,6 +144,117 @@ def test_trace_view_shows_each_typed_prompt_once():
     prompts = [event for event in parse_raw_events(rows) if event["event_name"] == "hook_userpromptsubmit"]
 
     assert [event["attributes"]["tool_input"] for event in prompts] == ["run the tests before saying it's done"]
+
+
+def _event_message(text: str) -> dict:
+    return {"type": "event_msg", "payload": {"type": "user_message", "message": text}}
+
+
+def _trace_prompts(*lines: dict) -> list[str]:
+    rows = [{"raw_line": json.dumps(line), "harness": "codex"} for line in lines]
+    return [
+        event["attributes"]["tool_input"]
+        for event in parse_raw_events(rows)
+        if event["event_name"] == "hook_userpromptsubmit"
+    ]
+
+
+def test_trace_view_shows_a_prompt_recorded_only_as_an_event():
+    # Issue #2217: with no response_item to pair with, the event is the only record of the prompt.
+    assert _trace_prompts(_event_message("explain the retry policy")) == ["explain the retry policy"]
+
+
+def test_trace_view_shows_an_echo_once_whichever_side_comes_first():
+    assert _trace_prompts(ECHO, PROMPT) == ["run the tests before saying it's done"]
+
+
+def test_trace_view_keeps_the_same_event_only_prompt_in_separate_turns():
+    turn = {"type": "turn_context", "payload": {}}
+    prompt = _event_message("try again")
+
+    assert _trace_prompts(prompt, turn, prompt) == ["try again", "try again"]
+
+
+def test_trace_view_keeps_an_unpaired_prompt_beside_a_paired_one():
+    assert _trace_prompts(PROMPT, ECHO, _event_message("now commit it")) == [
+        "run the tests before saying it's done",
+        "now commit it",
+    ]
+
+
+def test_event_only_injected_context_is_not_a_prompt():
+    assert _trace_prompts(_event_message("<environment_context>...</environment_context>")) == []
+
+
+def test_an_incremental_read_pairs_an_echo_with_the_prompt_before_its_cursor():
+    # The prompt was in the previous read and only its echo is new: it must not show as a second prompt.
+    context = [{"raw_line": json.dumps(PROMPT), "harness": "codex"}]
+    rows = [{"raw_line": json.dumps(ECHO), "harness": "codex"}]
+
+    events = parse_raw_events(rows, context=context)
+
+    assert [event["event_name"] for event in events] == ["system"]
+
+
+def test_context_rows_produce_no_events_and_keep_a_new_unpaired_prompt():
+    context = [{"raw_line": json.dumps(PROMPT), "harness": "codex"}, {"raw_line": json.dumps(ECHO), "harness": "codex"}]
+    rows = [{"raw_line": json.dumps(_event_message("now commit it")), "harness": "codex"}]
+
+    events = parse_raw_events(rows, context=context)
+
+    assert [event["attributes"].get("tool_input") for event in events] == ["now commit it"]
+
+
+def _stored(*lines: dict) -> list[dict]:
+    return [{"raw_line": json.dumps(line), "harness": "codex"} for line in lines]
+
+
+def _prompts_shown(rows: list[dict], context: list[dict]) -> list[str]:
+    return [
+        event["attributes"]["tool_input"]
+        for event in parse_raw_events(rows, context=context)
+        if event["event_name"] == "hook_userpromptsubmit"
+    ]
+
+
+def test_an_incremental_read_does_not_repeat_a_prompt_whose_echo_came_first_and_was_already_shown():
+    # Read 1 ended on the echo, which was the only record of the prompt then, so it was shown.
+    # Read 2 brings the response item for the same prompt: a full read shows one prompt, and so must the two reads.
+    assert _prompts_shown(_stored(ECHO), context=_stored(PROMPT)) == []
+    assert _prompts_shown(_stored(PROMPT), context=_stored(ECHO)) == []
+
+
+def test_an_incremental_read_keeps_a_new_prompt_that_repeats_the_text_of_an_earlier_pair():
+    # The earlier pair already consumed its echo, so this event is a new prompt, not another echo.
+    token = {"type": "event_msg", "payload": {"type": "token_count", "info": {}}}
+    earlier = _stored(ECHO, PROMPT, *[token] * 19)
+
+    assert _prompts_shown(_stored(ECHO), context=earlier) == ["run the tests before saying it's done"]
+
+
+def test_a_context_row_that_is_not_json_does_not_shift_the_pairing_boundary():
+    # session_events keeps raw_line verbatim, so a row before the cursor can be text that is not JSON.
+    # It is not a line of the transcript, so it must not move where the earlier read is taken to end.
+    broken = [{"raw_line": "not json {", "harness": "codex"}]
+    blank = [{"raw_line": "", "harness": "codex"}]
+
+    assert _prompts_shown(_stored(PROMPT), context=[*broken, *_stored(ECHO)]) == []
+    assert _prompts_shown(_stored(PROMPT), context=[*_stored(ECHO), *broken]) == []
+    assert _prompts_shown(_stored(PROMPT), context=[*blank, *_stored(ECHO)]) == []
+
+
+def test_pairing_state_needs_context_back_to_a_reset_or_the_session_start():
+    token = {"type": "event_msg", "payload": {"type": "token_count", "info": {}}}
+    turn = {"type": "turn_context", "payload": {}}
+    tool = {"type": "response_item", "payload": {"type": "function_call", "name": "shell", "call_id": "c"}}
+
+    assert pairing_context_windows("codex") == (20, 200)
+    assert pairing_context_windows("claude-code") == ()
+    assert pairing_state_known("codex", _stored(PROMPT), 20)  # fewer rows than asked: the session start
+    assert not pairing_state_known("codex", _stored(PROMPT, *[token] * 19), 20)  # a message may be waiting
+    assert pairing_state_known("codex", _stored(PROMPT, turn, *[token] * 18), 20)
+    assert pairing_state_known("codex", _stored(PROMPT, tool, *[token] * 18), 20)
+    assert pairing_state_known("codex", _stored(*[token] * 20), 20) is False  # no reset in sight
 
 
 def test_prompt_preview_skips_injected_context_blocks():

@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Shaan Narendran <shaannaren06@gmail.com>
 # SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Session JSONL parsers -- READ path (raw ClickHouse rows -> frontend events).
@@ -19,7 +20,8 @@ When adding a new harness:
 
 Public API
 ----------
-parse_raw_events(rows)  -- consumed by api/routes/sessions.py
+parse_raw_events(rows, context)  -- consumed by api/routes/sessions.py
+pairing_context_windows(harness), pairing_state_known(harness, context, requested)  -- earlier rows an incremental read passes as context
 meta_records(harness, entries)  -- consumed by services/insights/session_meta_extractor.py
 transcript_rows(harness, rows)  -- consumed by services/insights/transcript.py
 """
@@ -31,6 +33,7 @@ from collections.abc import Callable
 from .antigravity import parse_rows as _parse_antigravity
 from .claude_code import meta_records as _claude_code_meta
 from .claude_code import parse_rows as _parse_claude_code
+from .codex import has_pairing_reset as _codex_has_pairing_reset
 from .codex import meta_records as _codex_meta
 from .codex import parse_rows as _parse_codex
 from .codex import transcript_rows as _codex_transcript
@@ -58,24 +61,60 @@ _PARSERS: dict[str, _ParseFn] = {
     "antigravity": _parse_antigravity,
 }
 
+# Parsers that pair a line with an earlier one (Codex echoes a prompt as a second event).
+# An incremental read passes stored rows before its cursor as context, so a pair split across
+# two reads is still recognised. The context rows produce no events. The parser needs them back
+# to a line that resets pairing, or to the start of the session; a suffix cut at an arbitrary row
+# can pair a new prompt with an old one. The sizes are tried in order, and the last is a limit.
+_CONTEXT_PARSERS: dict[str, Callable[..., list[dict]]] = {"codex": _parse_codex}
+_PAIRING_CONTEXT_WINDOWS: dict[str, tuple[int, ...]] = {"codex": (20, 200)}
+_PAIRING_RESETS: dict[str, Callable[[list[dict]], bool]] = {"codex": _codex_has_pairing_reset}
 
-def parse_raw_events(rows: list[dict]) -> list[dict]:
+
+def _parser_id(harness: str) -> str | None:
+    from observal_shared.harness_registry import HARNESS_REGISTRY
+
+    return HARNESS_REGISTRY[harness]["session_parser"]  # KeyError = unknown harness
+
+
+def pairing_context_windows(harness: str) -> tuple[int, ...]:
+    """Row counts to try, in order, when fetching context before an incremental cursor; empty if none."""
+    from observal_shared.harness_registry import HARNESS_REGISTRY
+
+    spec = HARNESS_REGISTRY.get(harness)
+    return _PAIRING_CONTEXT_WINDOWS.get(spec["session_parser"] or "", ()) if spec else ()
+
+
+def pairing_state_known(harness: str, context: list[dict], requested: int) -> bool:
+    """Whether *context* (oldest first, fetched with a limit of *requested*) is enough for the parser.
+
+    It is when the fetch reached the start of the session, or holds a line that resets pairing.
+    """
+    if len(context) < requested:
+        return True
+    from observal_shared.harness_registry import HARNESS_REGISTRY
+
+    spec = HARNESS_REGISTRY.get(harness)
+    reset = _PAIRING_RESETS.get(spec["session_parser"] or "") if spec else None
+    return reset(context) if reset else True
+
+
+def parse_raw_events(rows: list[dict], context: list[dict] | None = None) -> list[dict]:
     """Parse raw_line JSONL rows into normalised frontend events.
 
     Looks up the harness from the first row, resolves the ``session_parser`` key
-    from ``harness_registry``, and dispatches to the matching parser.
+    from ``harness_registry``, and dispatches to the matching parser. *context* is
+    earlier rows, in order, that a pairing parser may read but never renders.
 
     Raises ``KeyError`` for unregistered harnesses or unimplemented parsers.
     """
     if not rows:
         return []
-    harness = rows[0].get("harness", "")
-
-    from observal_shared.harness_registry import HARNESS_REGISTRY
-
-    parser_id = HARNESS_REGISTRY[harness]["session_parser"]  # KeyError = unknown harness
+    parser_id = _parser_id(rows[0].get("harness", ""))
     if parser_id is None:
         return []
+    if context and parser_id in _CONTEXT_PARSERS:
+        return _CONTEXT_PARSERS[parser_id](rows, context=context)
     parser = _PARSERS[parser_id]  # KeyError = unimplemented parser
     return parser(rows)
 
