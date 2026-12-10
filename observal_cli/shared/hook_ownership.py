@@ -13,7 +13,9 @@ import ast
 import re
 import shlex
 
-_PYTHON = re.compile(r"python(?:w|[0-9]+(?:\.[0-9]+)*)?(?:\.exe)?", re.IGNORECASE)
+# The launcher writes sys.executable, so a CLI running under PyPy writes pypy, pypy3 or pypy3.11.
+# install_detector accepts the same names.
+_PYTHON = re.compile(r"(?:python|pypy)(?:w|[0-9]+(?:\.[0-9]+)*)?(?:\.exe)?", re.IGNORECASE)
 _ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _PS_TOKEN = re.compile(r"'(?:[^']|'')*'|[A-Za-z0-9_./:\\=-]+")
 _FLAGS = {"-I", "-P", "-E", "-s", "-u", "-B"}

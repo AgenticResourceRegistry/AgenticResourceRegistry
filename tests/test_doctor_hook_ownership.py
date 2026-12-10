@@ -202,6 +202,65 @@ def test_real_generated_platform_forms_are_owned(installed, env, monkeypatch):
         assert is_observal_hook_handler({"command": f"{command} --harness codex"}), command
 
 
+# The launcher writes sys.executable into the hook, so a CLI running under PyPy writes a PyPy path.
+# install_detector already accepts these names; ownership has to as well, or doctor treats its own
+# hook as another tool's.
+PYPY_EXECUTABLES = [
+    "/usr/bin/pypy",
+    "/opt/pypy/bin/pypy3",
+    "/opt/pypy/bin/pypy3.11",
+    "/opt/my pypy/bin/pypy3.11",
+    "C:/pypy3.11-v7.3.20-win64/pypy3.exe",
+]
+
+
+@pytest.mark.parametrize("installed", [False, True])
+@pytest.mark.parametrize("executable", PYPY_EXECUTABLES)
+def test_every_form_the_launcher_writes_under_pypy_counts_as_ours(executable, installed, monkeypatch):
+    import sys
+
+    from observal_cli.shared import launcher
+
+    monkeypatch.setattr(sys, "executable", executable)
+    monkeypatch.setattr(launcher, "importable_in_isolation", lambda: installed)
+    module = "observal_cli.hooks.session_push"
+    for command in (
+        launcher.module_command(module),
+        launcher.windows_module_command(module, None),
+        launcher.windows_powershell_module_command(module, None),
+    ):
+        assert is_observal_hook_handler({"command": f"{command} --harness codex"}), command
+
+
+@pytest.mark.parametrize("harness", ["cursor", "codex"])
+def test_patch_and_cleanup_under_pypy_neither_pile_up_nor_leave_our_handler(harness, tmp_path, monkeypatch):
+    import sys
+
+    from observal_cli.shared import launcher
+
+    monkeypatch.setattr(sys, "executable", "/opt/pypy/bin/pypy3.11")
+    monkeypatch.setattr(launcher, "importable_in_isolation", lambda: True)
+    path = tmp_path / f".{harness}" / "hooks.json"
+    patch = _patch_cursor if harness == "cursor" else _patch_codex
+    cleanup = _cleanup_cursor if harness == "cursor" else _cleanup_codex
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    assert patch(dry_run=False) is True
+    once = path.read_bytes()
+    patch(dry_run=False)
+    assert path.read_bytes() == once, "a second patch added another copy of our own handler"
+
+    assert cleanup(dry_run=False) is True
+    assert "observal_cli.hooks" not in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["pypyfoo", "mypy", "pypy-wrapper", "pypy3.", "pypy3.11.x", "xpypy3"])
+def test_a_name_that_only_looks_like_pypy_stays_foreign(name):
+    command = f"/opt/bin/{name} -I -m observal_cli.hooks.session_push --harness codex"
+
+    assert not is_observal_hook_handler({"command": command})
+
+
 @pytest.mark.parametrize("harness", ["cursor", "codex"])
 def test_patch_is_idempotent_and_dry_run_preserves_bytes(harness, tmp_path):
     path = tmp_path / f".{harness}" / "hooks.json"
