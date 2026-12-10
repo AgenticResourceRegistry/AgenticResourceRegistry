@@ -8,6 +8,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from observal_shared.harness_registry import HARNESS_REGISTRY
 from services.harness import ConfigContext
@@ -45,6 +46,12 @@ def _ctx(
     )
 
 
+def _front_matter(result: dict) -> tuple[dict, str]:
+    """The agent file as Cursor reads it: the YAML between the dashes, and what follows."""
+    head, _, body = result["agent_profile"]["content"].removeprefix("---\n").partition("\n---\n")
+    return yaml.safe_load(head), body
+
+
 @pytest.mark.parametrize(
     ("scope", "config_path"),
     [("project", ".cursor/mcp.json"), ("user", "~/.cursor/mcp.json")],
@@ -62,36 +69,53 @@ def test_mcp_config_goes_under_the_registry_key_for_each_scope(scope: str, confi
     [("project", ".cursor/agents/quick-fixer.md"), ("user", "~/.cursor/agents/quick-fixer.md")],
 )
 def test_agent_profile_is_markdown_with_front_matter_then_the_rules(scope: str, agent_path: str):
-    profile = CursorAdapter().format_config(_ctx(scope))["agent_profile"]
+    result = CursorAdapter().format_config(_ctx(scope))
 
     # The adapter spells the path out itself, so check it still agrees with the registry.
-    assert profile["path"] == agent_path == SPEC["agent_profile"][scope].format(name="quick-fixer")
-    assert profile["content"] == (
-        "---\nname: quick-fixer\ndescription: 'Fixes quick bugs'\nmodel: inherit\n---\n\n# Quick fixer"
-    )
+    assert result["agent_profile"]["path"] == agent_path == SPEC["agent_profile"][scope].format(name="quick-fixer")
+    # Read as YAML, so the test does not depend on which quoting style the adapter writes.
+    front, body = _front_matter(result)
+    assert front == {"name": "quick-fixer", "description": "Fixes quick bugs", "model": "inherit"}
+    assert body == "\n# Quick fixer"
 
 
 def test_resolved_model_replaces_inherit_in_the_front_matter():
-    content = CursorAdapter().format_config(_ctx(_resolved_model="gpt-5"))["agent_profile"]["content"]
+    front, _body = _front_matter(CursorAdapter().format_config(_ctx(_resolved_model="gpt-5")))
 
-    assert "\nmodel: gpt-5\n" in content
-    assert "inherit" not in content
+    assert front["model"] == "gpt-5"
 
 
 def test_description_is_one_line_and_capped_at_200_characters():
     description = "first line\nsecond line " + "x" * 300
 
-    content = CursorAdapter().format_config(_ctx(description=description))["agent_profile"]["content"]
+    front, _body = _front_matter(CursorAdapter().format_config(_ctx(description=description)))
 
-    expected = ("first line second line " + "x" * 300)[:200]
-    assert content.splitlines()[2] == f"description: {expected!r}"
+    assert front["description"] == ("first line second line " + "x" * 300)[:200]
 
 
 @pytest.mark.parametrize("description", [None, ""])
 def test_missing_description_falls_back_to_the_agent_name(description: str | None):
-    content = CursorAdapter().format_config(_ctx(description=description))["agent_profile"]["content"]
+    front, _body = _front_matter(CursorAdapter().format_config(_ctx(description=description)))
 
-    assert content.splitlines()[2] == "description: 'quick-fixer'"
+    assert front["description"] == "quick-fixer"
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        pytest.param("Fixes quick bugs, it's fast", id="apostrophe"),
+        pytest.param("Say: a # b", id="colon-and-hash"),
+        pytest.param("Café ☕", id="non-ascii"),
+        pytest.param("path C:\\temp", id="backslash", marks=pytest.mark.xfail(strict=True, reason="#2253")),
+        pytest.param("a\tb", id="tab", marks=pytest.mark.xfail(strict=True, reason="#2253")),
+        pytest.param('don\'t say "hi"', id="both-quote-kinds", marks=pytest.mark.xfail(strict=True, reason="#2253")),
+    ],
+)
+def test_description_reads_back_unchanged_from_the_front_matter(description: str):
+    """The agent's own description is free text, so whatever it holds must survive the YAML."""
+    front, _body = _front_matter(CursorAdapter().format_config(_ctx(description=description)))
+
+    assert front["description"] == description
 
 
 @pytest.mark.parametrize(
