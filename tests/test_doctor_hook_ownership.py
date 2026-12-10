@@ -167,6 +167,20 @@ def test_every_command_the_launcher_writes_counts_as_ours(env: dict[str, str] | 
         "python -c \"exec('import observal_cli.hooks.session_push')\"",
         # Something after our module that the launcher does not write makes the handler the user's:
         # deleting it would delete their part too.
+        # A shell newline is executable syntax, even if shlex can flatten the
+        # second command into an otherwise valid launcher argument.
+        f"{OURS} --harness cursor\npython -m my_company.session_push",
+        f"{OURS} --harness cursor\r\npython -m my_company.session_push",
+        f"{OURS} --harness\nmy_company_tool",
+        f"{OURS} --harness\r\nmy_company_tool",
+        f"{OURS} --harness\rmy_company_tool",
+        f"{OURS} --harness codex " + "\\\n" + "my_company_tool",
+        # Preserve unknown multiline forms rather than trying to execute/repair them.
+        f"FOO=literal\n{OURS} --harness codex",
+        "& 'python' '-m' 'observal_cli.hooks.session_push' --harness\nmy_company_tool",
+        f'AUDIT_ID="$(my_tool)" {OURS} --harness codex',
+        f'{OURS} --harness codex "$(my_tool)"',
+        f'{OURS} --harness codex "`my_tool`"',
         f"{OURS} --harness codex $(my_tool session_push)",
         f"{OURS} --harness codex `my_tool`",
         f"{OURS} --harness codex $HOME",
@@ -365,3 +379,61 @@ def test_codex_patch_preserves_malformed_matcher_groups(value, tmp_path):
 
     assert _patch_codex(dry_run=False) is True
     assert read_hooks(path)["Stop"][0] == odd
+
+
+@pytest.mark.parametrize("installed", [False, True])
+@pytest.mark.parametrize("executable", ["C:/Users/a$b/venv/Scripts/python.exe", "C:/Users/a$b/PyPy/pypy3.exe"])
+def test_native_windows_literal_dollar_interpreters_are_owned(installed, executable, monkeypatch):
+    import sys
+
+    from observal_cli.shared import launcher
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "executable", executable)
+    monkeypatch.setattr(launcher, "importable_in_isolation", lambda: installed)
+    module = "observal_cli.hooks.session_push"
+    for command in (
+        launcher.module_command(module, {"OBSERVAL_AGENT_ID": "fixture"}),
+        launcher.windows_module_command(module),
+        launcher.windows_powershell_module_command(module),
+    ):
+        assert is_observal_hook_handler({"command": command + " --harness codex"}), command
+
+
+@pytest.mark.parametrize("harness", ["cursor", "codex"])
+def test_native_windows_dollar_path_patch_and_cleanup_are_idempotent(harness, tmp_path, monkeypatch):
+    import sys
+
+    from observal_cli.shared import launcher
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "executable", "C:/Users/a$b/venv/Scripts/python.exe")
+    monkeypatch.setattr(launcher, "importable_in_isolation", lambda: True)
+    path = tmp_path / f".{harness}" / "hooks.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    patch = _patch_cursor if harness == "cursor" else _patch_codex
+    cleanup = _cleanup_cursor if harness == "cursor" else _cleanup_codex
+    assert patch(dry_run=False) is True
+    once = path.read_bytes()
+    assert patch(dry_run=False) is False
+    assert path.read_bytes() == once
+    assert cleanup(dry_run=False) is True
+    assert "observal_cli.hooks" not in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_windows_shaped_dollar_path_does_not_hide_a_posix_expansion(platform, monkeypatch):
+    import sys
+
+    monkeypatch.setattr(sys, "platform", platform)
+    command = '"C:/Users/a$b/venv/Scripts/python.exe" -I -m observal_cli.hooks.session_push --harness codex'
+    assert not is_observal_hook_handler({"command": command})
+
+
+@pytest.mark.parametrize("path", ["a$(foreign_tool)", "a${USER}", "a`foreign_tool`", "a%USER%", "a!USER!"])
+def test_native_windows_interpreter_exception_preserves_dynamic_or_ambiguous_paths(path, monkeypatch):
+    import sys
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    command = f'"C:/Users/{path}/python.exe" -I -m observal_cli.hooks.session_push --harness codex'
+    assert not is_observal_hook_handler({"command": command})

@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import re
 import shlex
+import sys
 
 # The launcher writes sys.executable, so a CLI running under PyPy writes pypy, pypy3 or pypy3.11.
 # install_detector accepts the same names.
@@ -54,6 +55,15 @@ def _expands(command: str) -> bool:
     ``shlex.quote`` single-quotes any value that holds one, so the launchers never write one bare.
     The tokens alone cannot tell a quoted ``$`` from an expansion, so this reads the raw text.
     """
+    # Native cmd.exe does not expand $name in a quoted interpreter path.
+    # Restrict this exception to the Windows generator's drive-qualified form
+    # on Windows; POSIX must still reject the same expansion-shaped text.
+    if sys.platform == "win32":
+        interpreter = re.match(r'\s*"([A-Za-z]:/[^"\r\n]+)"(?=\s)', command)
+        if interpreter and _PYTHON.fullmatch(interpreter[1].rsplit("/", 1)[-1]):
+            if any(marker in interpreter[1] for marker in ("$(", "${", "`", "%", "!")):
+                return True
+            command = command[interpreter.end() :]
     quote = ""
     escaped = False
     for char in command:
@@ -191,7 +201,10 @@ def is_observal_hook_handler(handler: object) -> bool:
     if not isinstance(handler, dict) or not isinstance(handler.get("command"), str):
         return False
     command = handler["command"]
-    if not command or len(command) > _MAX_COMMAND or _expands(command):
+    # Never flatten a multiline shell command into launcher arguments. Even a
+    # known flag's "value" can be a separate executable after LF/CRLF. Preserve
+    # ambiguous multiline forms, including quoted data and continuations.
+    if not command or len(command) > _MAX_COMMAND or "\n" in command or "\r" in command or _expands(command):
         return False
     try:
         tokens = _tokens(command)
