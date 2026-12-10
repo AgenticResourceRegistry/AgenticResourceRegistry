@@ -973,6 +973,7 @@ def _replace_config_text(path: Path, content: str, backups: dict[Path, Path | No
     creates is recorded with no backup, so a later snippet's change does not copy
     Observal's own output.
     """
+    made: Path | None = None
     if backups is not None and path not in backups:
         if not path.exists():
             backups[path] = None
@@ -984,8 +985,17 @@ def _replace_config_text(path: Path, content: str, backups: dict[Path, Path | No
             except OSError as error:
                 raise ConfigBackupError(f"cannot read {path} to back it up") from error
             if not unchanged:
-                backups[path] = _back_up(path)
-    _atomic_write_text(path, content)
+                made = backups[path] = _back_up(path)
+    try:
+        _atomic_write_text(path, content)
+    except BaseException:
+        # The replace is atomic, so the file is still as the user left it and this copy would be an
+        # unreported duplicate. A copy from an earlier write in this pull stays: by then the file
+        # holds Observal's change, and that copy is the only record of the original.
+        if made is not None:
+            made.unlink(missing_ok=True)
+            del backups[path]
+        raise
 
 
 def _merge_toml_text(existing_text: str, content: dict, root_key: str) -> str:
@@ -3274,6 +3284,9 @@ def _apply_agent_hooks(
                 backup = _back_up(request.path)
             agent_hooks.write_settings(request.path, plan.data)
         except OSError as error:
+            # The settings file is replaced atomically, so it is unchanged and the copy is clutter.
+            if backup is not None:
+                backup.unlink(missing_ok=True)
             fail(
                 ErrorCategory.UNAVAILABLE,
                 f"Could not write {request.path}.",

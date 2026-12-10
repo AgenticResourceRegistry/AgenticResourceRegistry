@@ -18,7 +18,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from observal_cli import cmd_pull
+from observal_cli import agent_hooks, cmd_pull
 from observal_cli.errors import CliError
 
 
@@ -324,3 +324,63 @@ def test_a_failed_settings_backup_leaves_the_settings_alone(tmp_path: Path, monk
         cmd_pull._apply_agent_hooks(_hook_request(settings, json.loads(before), {"hooks": {}}), [], [])
 
     assert settings.read_text(encoding="utf-8") == before
+
+
+def _fail_the_replace(monkeypatch: pytest.MonkeyPatch) -> None:
+    def disk_full(_path: Path, _content: str) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(cmd_pull, "_atomic_write_text", disk_full)
+
+
+def test_a_failed_write_does_not_leave_a_backup_the_user_was_never_told_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "mcp.json"
+    before = '{"mcpServers": {"mine": {"command": "a"}}}\n'
+    path.write_text(before, encoding="utf-8")
+    _fail_the_replace(monkeypatch)
+
+    backups: dict[Path, Path | None] = {}
+    with pytest.raises(CliError):
+        cmd_pull._write_file_checked(path, {"mcpServers": {"new": {}}}, merge_mcp=True, backups=backups)
+
+    # The file is untouched, so a copy of it would only be clutter that the error message never mentions.
+    assert path.read_text(encoding="utf-8") == before
+    assert backups_of(path) == []
+    assert path not in backups
+
+
+def test_a_failed_second_write_keeps_the_backup_the_first_one_made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    path = tmp_path / "mcp.json"
+    before = '{"mcpServers": {"mine": {"command": "a"}}}\n'
+    path.write_text(before, encoding="utf-8")
+    backups: dict[Path, Path | None] = {}
+    cmd_pull._write_file_checked(path, {"mcpServers": {"one": {}}}, merge_mcp=True, backups=backups)
+    [first] = backups_of(path)
+
+    _fail_the_replace(monkeypatch)
+    with pytest.raises(CliError):
+        cmd_pull._write_file_checked(path, {"mcpServers": {"two": {}}}, merge_mcp=True, backups=backups)
+
+    # By now the file already holds Observal's first change, so this copy is the only record of the user's original.
+    assert backups_of(path) == [first]
+    assert backups[path] == first
+    assert json.loads(first.read_text(encoding="utf-8")) == json.loads(before)
+
+
+def test_a_failed_settings_write_does_not_leave_a_backup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    settings = tmp_path / "settings.json"
+    before = '{"permissions": {}}\n'
+    settings.write_text(before, encoding="utf-8")
+
+    def refuse(_path: Path, _data: dict) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(agent_hooks, "write_settings", refuse)
+
+    with pytest.raises(CliError):
+        cmd_pull._apply_agent_hooks(_hook_request(settings, json.loads(before), {"hooks": {}}), [], [])
+
+    assert settings.read_text(encoding="utf-8") == before
+    assert backups_of(settings) == []
