@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Kaushik Kumar <kaushikrjpm10@gmail.com>
+# SPDX-FileCopyrightText: 2026 Dheirav <dheirav2005@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
 """Agent folder preflight must not touch activation config or existing user files."""
@@ -151,7 +152,7 @@ def test_complete_folder_is_written_before_agent_activation(tmp_path, monkeypatc
     dest = tmp_path / ".pi" / "agents" / "example-agent" / "skills" / "example"
     observed = []
 
-    def checked_write(path, content, *, merge_mcp=False):
+    def checked_write(path, content, *, merge_mcp=False, backups=None):
         assert (dest / "SKILL.md").is_file(), "Agent config was written before required folder"
         observed.append(path)
         return "created"
