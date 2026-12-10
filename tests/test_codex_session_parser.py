@@ -232,6 +232,17 @@ def test_an_incremental_read_keeps_a_new_prompt_that_repeats_the_text_of_an_earl
     assert _prompts_shown(_stored(ECHO), context=earlier) == ["run the tests before saying it's done"]
 
 
+def test_a_context_row_that_is_not_json_does_not_shift_the_pairing_boundary():
+    # session_events keeps raw_line verbatim, so a row before the cursor can be text that is not JSON.
+    # It is not a line of the transcript, so it must not move where the earlier read is taken to end.
+    broken = [{"raw_line": "not json {", "harness": "codex"}]
+    blank = [{"raw_line": "", "harness": "codex"}]
+
+    assert _prompts_shown(_stored(PROMPT), context=[*broken, *_stored(ECHO)]) == []
+    assert _prompts_shown(_stored(PROMPT), context=[*_stored(ECHO), *broken]) == []
+    assert _prompts_shown(_stored(PROMPT), context=[*blank, *_stored(ECHO)]) == []
+
+
 def test_pairing_state_needs_context_back_to_a_reset_or_the_session_start():
     token = {"type": "event_msg", "payload": {"type": "token_count", "info": {}}}
     turn = {"type": "turn_context", "payload": {}}

@@ -670,24 +670,44 @@ async def test_incremental_codex_read_pairs_a_new_echo_with_the_prompt_before_th
     assert (params["param_offset"], params["param_context_rows"]) == ("10", "20")
 
 
-def _codex_store(monkeypatch, stored: list[dict], cursor: int):
-    """A fake ClickHouse that honours the context query's LIMIT, so a window that is too short shows."""
+class _Reply:
+    """What ClickHouse's HTTP interface hands back to _ch_json."""
+
+    def __init__(self, status_code: int, rows=()):
+        self.status_code = status_code
+        self._rows = list(rows)
+
+    def json(self):
+        return {"data": self._rows}
+
+
+def _codex_store(monkeypatch, stored: list[dict], cursor: int, *, failing_windows=(), raises: bool = False):
+    """A fake ClickHouse behind the real _ch_json.
+
+    It honours the context query's LIMIT, so a window that is too short shows, and it can fail the
+    context query for a given window, either with an error status or by raising.
+    """
     identity = {"project_id": "project-a", "user_id": str(USER_ID), "harness": "codex"}
     new_rows = [row for row in stored if row["line_offset"] > cursor]
     calls = []
 
     async def query(sql, params):
         if sql.startswith("SELECT project_id, user_id, harness"):
-            return [identity]
-        if "param_context_rows" in params:
-            calls.append(params)
+            return _Reply(200, [identity])
+        if params and "param_context_rows" in params:
+            calls.append(params["param_context_rows"])
+            if params["param_context_rows"] in failing_windows:
+                if raises:
+                    raise ConnectionError("clickhouse is down")
+                return _Reply(500)
             before = [row for row in stored if row["line_offset"] <= cursor]
-            return before[::-1][: int(params["param_context_rows"])]
+            return _Reply(200, before[::-1][: int(params["param_context_rows"])])
         if sql.startswith("SELECT line_offset, timestamp"):
-            return new_rows
-        return []
+            return _Reply(200, new_rows)
+        return _Reply(200)
 
-    return query, calls
+    monkeypatch.setattr(sessions, "_query", query)
+    return calls
 
 
 def _stored_line(offset: int, line: dict) -> dict:
@@ -706,13 +726,53 @@ async def test_incremental_codex_read_widens_its_context_until_pairing_state_is_
     # rows before the cursor start at the old response item, which would wrongly swallow the new echo.
     lines = [echo, prompt, *[token] * 19, echo]
     stored = [_stored_line(offset, line) for offset, line in enumerate(lines)]
-    query, calls = _codex_store(monkeypatch, stored, cursor=len(lines) - 2)
-    monkeypatch.setattr(sessions, "_ch_json", AsyncMock(side_effect=query))
+    calls = _codex_store(monkeypatch, stored, cursor=len(lines) - 2)
 
     result = await sessions.get_session("session", after_offset=len(lines) - 2, current_user=_user())
 
     assert [e["body"] for e in result["events"] if e["event_name"] == "hook_userpromptsubmit"] == ["fix it"]
-    assert [c["param_context_rows"] for c in calls if "param_context_rows" in c] == ["20", "200"]
+    assert calls == ["20", "200"]
+
+
+@pytest.mark.asyncio
+async def test_a_short_session_needs_only_the_first_context_window(monkeypatch):
+    # Fewer rows than the window means the context reaches the start of the session.
+    echo = {"type": "event_msg", "payload": {"type": "user_message", "message": "fix it"}}
+    prompt = {
+        "type": "response_item",
+        "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "fix it"}]},
+    }
+    stored = [_stored_line(0, echo), _stored_line(1, prompt)]
+    calls = _codex_store(monkeypatch, stored, cursor=0)
+
+    result = await sessions.get_session("session", after_offset=0, current_user=_user())
+
+    assert calls == ["20"]
+    assert [e for e in result["events"] if e["event_name"] == "hook_userpromptsubmit"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raises", [False, True], ids=["error-status", "raises"])
+@pytest.mark.parametrize("failing_window", ["20", "200"])
+async def test_a_failed_context_query_is_a_retryable_error_not_the_start_of_the_session(
+    monkeypatch, failing_window, raises
+):
+    echo = {"type": "event_msg", "payload": {"type": "user_message", "message": "fix it"}}
+    prompt = {
+        "type": "response_item",
+        "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "fix it"}]},
+    }
+    token = {"type": "event_msg", "payload": {"type": "token_count", "info": {}}}
+    # The same history as the widening test: the first window is not enough, so a second is fetched.
+    lines = [echo, prompt, *[token] * 19, echo]
+    stored = [_stored_line(offset, line) for offset, line in enumerate(lines)]
+    _codex_store(monkeypatch, stored, cursor=len(lines) - 2, failing_windows=(failing_window,), raises=raises)
+
+    with pytest.raises(HTTPException) as caught:
+        await sessions.get_session("session", after_offset=len(lines) - 2, current_user=_user())
+
+    # An error response leaves the caller's cursor where it was, so the next poll asks again.
+    assert caught.value.status_code == 503
 
 
 @pytest.mark.asyncio

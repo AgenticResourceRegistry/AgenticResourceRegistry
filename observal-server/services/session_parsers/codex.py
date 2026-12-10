@@ -74,7 +74,10 @@ def parse_rows(rows: list[dict], context: list[dict] | None = None) -> list[dict
     """
     events: list[dict] = []
     lines = [load_line(row.get("raw_line", "")) if row.get("raw_line") else None for row in rows]
-    earlier = [load_line(row.get("raw_line", "")) for row in context or () if row.get("raw_line")]
+    # A context row that is not a JSON object is no transcript line, so it must not count toward
+    # where the earlier read ended: entries only holds decoded lines.
+    decoded = (load_line(row["raw_line"]) for row in context or () if row.get("raw_line"))
+    earlier = [parsed for parsed in decoded if parsed is not None]
     entries = [parsed for parsed in (*earlier, *lines) if parsed is not None]
     pairs = _message_pairs(entries)
     echo_ids = {id(entries[echo]) for echo, _ in pairs}

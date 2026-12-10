@@ -50,14 +50,22 @@ def _harness_id(value: str) -> str:
     return value
 
 
-async def _ch_json(sql: str, params: dict | None = None) -> list[dict]:
+async def _ch_json(sql: str, params: dict | None = None, *, strict: bool = False) -> list[dict]:
+    """Run a query and return its rows. A failure reads as no rows unless *strict*.
+
+    Most callers can show an empty page when ClickHouse is down. A caller whose answer depends on
+    telling "no rows" from "could not ask" passes ``strict=True`` and gets a 503 instead.
+    """
     optic.trace("sql={}, params={}", sql, params)
     try:
         r = await _query(f"{sql} FORMAT JSON", params)
         if r.status_code == 200:
             return r.json().get("data", [])
+        optic.warning("clickhouse_query_failed: status {}", r.status_code)
     except Exception as e:
         optic.warning("clickhouse_query_failed: {}", e)
+    if strict:
+        raise HTTPException(status_code=503, detail="Session history is temporarily unavailable. Try again.")
     return []
 
 
@@ -500,6 +508,9 @@ async def get_session(
             + "AND rendered = 1 AND line_offset <= {offset:UInt32} "
             "ORDER BY line_offset DESC LIMIT {context_rows:UInt32}",
             context_params,
+            # An empty result here means "this is the start of the session". A failed query must not
+            # pass for that: the prompt would be shown twice and the cursor would move past it.
+            strict=True,
         )
         context = fetched[::-1]
         if pairing_state_known(harness, context, window):
