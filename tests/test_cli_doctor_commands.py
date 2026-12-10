@@ -403,7 +403,7 @@ class TestHarnessDiagnosisState:
             (
                 ".cursor/hooks.json",
                 doctor_module._check_cursor,
-                {"beforeSubmitPrompt": [{"command": "python -m hooks.session_push --harness cursor"}]},
+                {"beforeSubmitPrompt": [{"command": "python -m observal_cli.hooks.session_push --harness cursor"}]},
             ),
             (
                 ".copilot/hooks/observal.json",
@@ -431,7 +431,13 @@ class TestHarnessDiagnosisState:
         config_path = tmp_path / ".codex" / "config.toml"
         _write_json(
             hooks_path,
-            {"hooks": {"UserPromptSubmit": [{"hooks": [{"command": "python -m hooks.session_push --harness codex"}]}]}},
+            {
+                "hooks": {
+                    "UserPromptSubmit": [
+                        {"hooks": [{"command": "python -m observal_cli.hooks.session_push --harness codex"}]}
+                    ]
+                }
+            },
         )
         config_path.write_text("codex_hooks = true\n", encoding="utf-8")
         original_read_text = Path.read_text
