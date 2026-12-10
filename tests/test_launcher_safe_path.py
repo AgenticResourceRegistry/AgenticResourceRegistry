@@ -41,6 +41,17 @@ _LAUNCHER = re.compile(r"^(?P<prefix>.*?) (?P<flag>-[IP]) -m observal_cli\.[A-Za
 _PROBE = "observal_cli.hook_gate"  # imports observal_cli, prints usage to stderr, exits 1
 
 
+@pytest.fixture(autouse=True)
+def _not_under_wsl(monkeypatch):
+    """Run the generic launcher checks as CI does, whatever machine this is.
+
+    Under WSL the Antigravity launcher is a ``wsl.exe`` command, which these checks run with
+    a clean PATH where ``wsl.exe`` does not exist, so six of them failed for any WSL developer.
+    The WSL form has its own tests below.
+    """
+    monkeypatch.setattr(antigravity_hooks_spec, "_under_wsl", lambda: False)
+
+
 def _clean_env(home: Path) -> dict[str, str]:
     """The environment a harness gives a hook: nothing inherited from this test run."""
     return {"PATH": "/usr/bin:/bin", "HOME": str(home)}
@@ -732,3 +743,77 @@ def test_windows_argv_and_copilot_cli_profile_launchers_are_isolated(tmp_path, m
     for command in (launch, [entry["command"], *entry["args"]]):
         result = subprocess.run(command, cwd=project, env=hostile, capture_output=True, check=False)
         assert _genuine(result), (command, result.stderr[-300:])
+
+
+def _windows_argv(line: str) -> list[str]:
+    """Split a command line the way Windows programs do (the rules ``subprocess.list2cmdline`` writes for)."""
+    args: list[str] = []
+    current: list[str] = []
+    started = in_quotes = False
+    i = 0
+    while i < len(line):
+        char = line[i]
+        if char == "\\":
+            run = 0
+            while i < len(line) and line[i] == "\\":
+                run += 1
+                i += 1
+            if i < len(line) and line[i] == '"':
+                current.append("\\" * (run // 2))
+                if run % 2:
+                    current.append('"')
+                    i += 1
+            else:
+                current.append("\\" * run)
+            started = True
+            continue
+        if char == '"':
+            in_quotes = not in_quotes
+            started = True
+        elif char in " \t" and not in_quotes:
+            if started:
+                args.append("".join(current))
+                current, started = [], False
+        else:
+            current.append(char)
+            started = True
+        i += 1
+    if started:
+        args.append("".join(current))
+    return args
+
+
+@pytest.mark.parametrize(
+    "interpreter",
+    [
+        "/home/me/venv/bin/python",
+        "/home/me/My Tools/venv/bin/python",
+        "/home/me/Your App's/venv/bin/python",
+        "/home/me/$HOME/venv/bin/python",
+        "/home/me/My $HOME's/venv/bin/python",
+        '/home/me/say "hi"/venv/bin/python',
+    ],
+)
+def test_the_wsl_launcher_passes_the_interpreter_as_one_argument(monkeypatch, interpreter):
+    """agy runs this line on the Windows side, so wsl.exe receives it split by Windows rules.
+
+    Without ``-e`` wsl.exe hands the arguments to a Linux shell, which splits a path at a space
+    and expands ``$HOME``; with it the interpreter is started directly. Checked by hand against a
+    real cmd.exe and wsl.exe for a space, an apostrophe and ``$HOME``.
+    """
+    monkeypatch.setattr(antigravity_hooks_spec, "_under_wsl", lambda: True)
+    monkeypatch.setattr(sys, "executable", interpreter)
+
+    hooks = antigravity_hooks_spec.build_antigravity_hooks()["observal-telemetry"]
+    commands = {entry["command"] for entries in hooks.values() for entry in entries}
+    assert len(commands) == 1
+
+    argv = _windows_argv(commands.pop())
+    assert argv == [
+        "wsl.exe",
+        "-e",
+        interpreter,
+        launcher.isolation_flag(),
+        "-m",
+        "observal_cli.hooks.antigravity_session_push",
+    ]

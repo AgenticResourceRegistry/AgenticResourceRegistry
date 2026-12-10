@@ -71,6 +71,7 @@ All notable changes to this project will be documented in this file.
 - point the rate-limit and token-expiry help links at sections that still exist
 - attribute Pi sessions to a project-scope pulled agent only inside that project, instead of tagging every Pi session on the machine with it
 - point the update notice from `observal server start --background` at `observal self upgrade` instead of the nonexistent `observal self update`
+- keep the Antigravity hook interpreter path as one argument under WSL, even when it contains a space, an apostrophe or a `$`, and make the launcher tests pass on a WSL machine (#2255)
 
 ### Documentation
 

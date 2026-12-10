@@ -41,11 +41,20 @@ Input/Output contract:
 
 from __future__ import annotations
 
+import subprocess
 import sys
 
 from observal_cli.shared.launcher import isolation_flag, module_command
 
 _OBSERVAL_HOOK_NAME = "observal-telemetry"
+
+
+def _under_wsl() -> bool:
+    """Whether this CLI runs inside WSL, where ``wslpath`` exists and can translate ``/``."""
+    try:
+        return subprocess.run(["wslpath", "-w", "/"], capture_output=True).returncode == 0
+    except Exception:
+        return False
 
 
 def _launcher(module: str) -> str:
@@ -55,14 +64,11 @@ def _launcher(module: str) -> str:
     wsl.exe prefix. Otherwise the shared launcher (quoted POSIX form, or the
     shell-neutral Windows form).
     """
-    import subprocess
-
-    try:
-        is_wsl = subprocess.run(["wslpath", "-w", "/"], capture_output=True).returncode == 0
-    except Exception:
-        is_wsl = False
-    if is_wsl:
-        return f"wsl.exe {sys.executable} {isolation_flag()} -m {module}"
+    if _under_wsl():
+        # agy parses this line on the Windows side, so the path is quoted by Windows rules. -e makes
+        # wsl.exe start the interpreter directly: without it a Linux shell reads the line again and
+        # expands a $ in the path.
+        return f"wsl.exe -e {subprocess.list2cmdline([sys.executable])} {isolation_flag()} -m {module}"
     return module_command(module)
 
 
