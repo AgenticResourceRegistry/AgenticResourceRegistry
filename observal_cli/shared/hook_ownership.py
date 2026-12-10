@@ -20,6 +20,11 @@ _ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _PS_TOKEN = re.compile(r"'(?:[^']|'')*'|[A-Za-z0-9_./:\\=-]+")
 _FLAGS = {"-I", "-P", "-E", "-s", "-u", "-B"}
 _MAX_COMMAND = 16 * 1024
+# What the launchers write after the module, including older CLIs' forms. Cleanup removes a whole
+# handler, so a tail with anything else in it is the user's: matching it would delete their part too.
+_TAIL_FLAGS = {"--json-response"}
+_TAIL_VALUED = {"--harness", "--placement", "--url", "--agent-name"}
+_TAIL_VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
 
 
 def _tokens(command: str) -> list[str] | None:
@@ -41,6 +46,44 @@ def _tokens(command: str) -> list[str] | None:
     lexer.whitespace_split = True
     lexer.commenters = ""
     return list(lexer)
+
+
+def _expands(command: str) -> bool:
+    """Whether a shell would substitute something: a ``$`` or backtick outside single quotes.
+
+    ``shlex.quote`` single-quotes any value that holds one, so the launchers never write one bare.
+    The tokens alone cannot tell a quoted ``$`` from an expansion, so this reads the raw text.
+    """
+    quote = ""
+    escaped = False
+    for char in command:
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+            elif quote == '"' and char in "$`":
+                return True
+        elif char in "'\"":
+            quote = char
+        elif char in "$`":
+            return True
+    return False
+
+
+def _tail(tokens: list[str]) -> bool:
+    """Whether everything after the module is an argument the launchers write."""
+    index = 0
+    while index < len(tokens):
+        if tokens[index] in _TAIL_FLAGS:
+            index += 1
+        elif tokens[index] in _TAIL_VALUED and index + 1 < len(tokens) and _TAIL_VALUE.fullmatch(tokens[index + 1]):
+            index += 2
+        else:
+            return False
+    return True
 
 
 def _module(value: object) -> bool:
@@ -148,7 +191,7 @@ def is_observal_hook_handler(handler: object) -> bool:
     if not isinstance(handler, dict) or not isinstance(handler.get("command"), str):
         return False
     command = handler["command"]
-    if not command or len(command) > _MAX_COMMAND:
+    if not command or len(command) > _MAX_COMMAND or _expands(command):
         return False
     try:
         tokens = _tokens(command)
@@ -169,7 +212,7 @@ def is_observal_hook_handler(handler: object) -> bool:
         if len(tokens) < 2:
             return False
         if tokens[0] == "-m":
-            return _module(tokens[1])
-        return tokens[0] == "-c" and _bootstrap(tokens[1])
+            return _module(tokens[1]) and _tail(tokens[2:])
+        return tokens[0] == "-c" and _bootstrap(tokens[1]) and _tail(tokens[2:])
     except (ValueError, SyntaxError, RecursionError):
         return False

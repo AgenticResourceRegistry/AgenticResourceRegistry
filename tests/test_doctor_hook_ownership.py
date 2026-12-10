@@ -165,6 +165,24 @@ def test_every_command_the_launcher_writes_counts_as_ours(env: dict[str, str] | 
         "foreign_tool; python -m observal_cli.hooks.session_push",
         "python -m observal_cli.hooks.session_push | foreign_tool",
         "python -c \"exec('import observal_cli.hooks.session_push')\"",
+        # Something after our module that the launcher does not write makes the handler the user's:
+        # deleting it would delete their part too.
+        f"{OURS} --harness codex $(my_tool session_push)",
+        f"{OURS} --harness codex `my_tool`",
+        f"{OURS} --harness codex $HOME",
+        f'{OURS} --harness "$(my_tool)"',
+        f"{OURS} --harness codex --extra-flag value",
+        f"{OURS} --harness codex extra-word",
+        f"{OURS} --harness",
+        f"{OURS} --placement standalone --harness",
+        # The same before it: an assignment with an expansion is not a value the launcher writes.
+        f"FOO=$(my_tool) {OURS} --harness codex",
+        f"FOO=`my_tool` {OURS} --harness codex",
+        # And after the Windows -c form.
+        (
+            '"C:/Python/python.exe" -I -c "import runpy;'
+            "runpy.run_module('observal_cli.hooks.session_push',run_name='__main__')\" --harness codex $(my_tool)"
+        ),
     ],
 )
 @pytest.mark.parametrize("harness", ["cursor", "codex"])
@@ -252,6 +270,41 @@ def test_patch_and_cleanup_under_pypy_neither_pile_up_nor_leave_our_handler(harn
 
     assert cleanup(dry_run=False) is True
     assert "observal_cli.hooks" not in path.read_text(encoding="utf-8")
+
+
+_WINDOWS_C = (
+    '"C:/Python/python.exe" -I -c "import runpy;'
+    "runpy.run_module('observal_cli.hooks.session_push',run_name='__main__')\""
+)
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "",
+        " --harness codex",
+        " --harness claude-code",
+        " --harness copilot-cli",
+        " --harness copilot --json-response",
+        " --harness kiro --placement standalone",
+        " --harness kiro --placement inline",
+        # Older CLIs wrote these.
+        " --url http://localhost:8000/api/v1/telemetry/hooks",
+        " --url http://localhost:8000/api/v1/telemetry/hooks --agent-name my-agent",
+    ],
+)
+@pytest.mark.parametrize(
+    "head",
+    [
+        OURS,
+        STALE,
+        _WINDOWS_C,
+        # shlex.quote single-quotes a value with a $ or a parenthesis, so the shell never expands it.
+        "PYTHONPATH='/tmp/a$b (x86)' OBSERVAL_AGENT_ID=abc " + OURS,
+    ],
+)
+def test_every_tail_the_launcher_writes_still_counts_as_ours(head, tail):
+    assert is_observal_hook_handler({"command": head + tail}), head + tail
 
 
 @pytest.mark.parametrize("name", ["pypyfoo", "mypy", "pypy-wrapper", "pypy3.", "pypy3.11.x", "xpypy3"])
