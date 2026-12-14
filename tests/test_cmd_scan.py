@@ -195,6 +195,30 @@ def scan_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
 
 
+@pytest.mark.parametrize("key", ["mcp_servers", "mcp.servers", "both"])
+def test_codex_scan_reads_user_and_project_servers(scan_env, key):
+    from observal_cli.harness.codex import CodexAdapter
+
+    scan_env.get_one.return_value = CodexAdapter()
+    for root, name in [(scan_env.home, "docs"), (scan_env.project, "tools")]:
+        config = root / ".codex/config.toml"
+        config.parent.mkdir()
+        table = "mcp_servers" if key == "both" else key
+        content = f'[{table}.{name}]\nurl = "https://example.org/{name}"\n'
+        if key == "both":
+            content += '[mcp.servers.legacy]\ncommand = "legacy"\n'
+        config.write_text(content)
+
+    result = _invoke("--harness", "codex", "--output", "json")
+
+    assert result.exit_code == 0, result.output
+    servers = json.loads(result.stdout)["mcps"]
+    assert [(item["name"], item["source"]) for item in servers] == [
+        ("docs", "codex:global"),
+        ("tools", "codex:project"),
+    ]
+
+
 def test_register_scan_owns_command_and_option_aliases() -> None:
     app = typer.Typer()
 
