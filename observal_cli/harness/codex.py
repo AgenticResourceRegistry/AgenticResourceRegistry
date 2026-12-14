@@ -48,6 +48,14 @@ def _load_toml(path: Path) -> dict:
         return {}
 
 
+def _mcp_servers(data: dict):
+    """Prefer Codex's native table, falling back to the legacy nested layout."""
+    if "mcp_servers" in data:
+        return data["mcp_servers"]
+    mcp = data.get("mcp", {})
+    return mcp.get("servers", {}) if isinstance(mcp, dict) else {}
+
+
 class CodexAdapter(BaseAdapter):
     """Adapter for Codex CLI (OpenAI)."""
 
@@ -191,7 +199,7 @@ class CodexAdapter(BaseAdapter):
             return ScanResult()
         try:
             data = _load_toml(config_file)
-            servers = data.get("mcp", {}).get("servers", {})
+            servers = _mcp_servers(data)
             mcps = []
             for srv_name, srv_config in servers.items():
                 if isinstance(srv_config, dict):
@@ -215,7 +223,7 @@ class CodexAdapter(BaseAdapter):
             return ScanResult()
         try:
             data = _load_toml(config_file)
-            servers = data.get("mcp", {}).get("servers", {})
+            servers = _mcp_servers(data)
             mcps = []
             for srv_name, srv_config in servers.items():
                 if isinstance(srv_config, dict):
@@ -269,12 +277,8 @@ class CodexAdapter(BaseAdapter):
             except (tomllib.TOMLDecodeError, UnicodeError):
                 scanner.diagnostic(DiagnosticCode.METADATA_MALFORMED, config_path, "malformed TOML discovery metadata")
             else:
-                servers = data.get("mcp_servers")
-                if servers is None:
-                    mcp = data.get("mcp", {})
-                    servers = mcp.get("servers", {}) if isinstance(mcp, dict) else {}
                 scanner.add_mcps(
-                    servers,
+                    _mcp_servers(data),
                     config_path,
                     source=f"codex:{'global' if scope is DiscoveryScope.USER else 'project'}",
                     description_prefix="Codex MCP",
