@@ -14,6 +14,8 @@ The project is maintained by the people listed below. See [GOVERNANCE.md](GOVERN
 | Shaan Narendran      | [@ShaanNarendran](https://github.com/ShaanNarendran)               |
 | Ryan Madhuwala       | [@RAWx18](https://github.com/RAWx18)                               |
 | Hemalatha Madeswaran | [@HemalathaMadeswaran18](https://github.com/HemalathaMadeswaran18) |
+| Vishnu               | [@VishnuM049](https://github.com/VishnuM049)                       |
+| Lokesh Selvam        | [@Lokesh7025](https://github.com/Lokesh7025)                       |
 
 ## Emeritus Maintainers
 
