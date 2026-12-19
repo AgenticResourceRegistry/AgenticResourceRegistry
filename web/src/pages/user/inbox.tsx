@@ -140,6 +140,10 @@ const STATE_LABELS: Record<InboxState, string> = {
 	dismissed: "Dismissed",
 };
 
+function belongsToInboxView(state: InboxState, bucket: InboxFolder, actionOnly: boolean) {
+	return (bucket === "all" || state === bucket) && (!actionOnly || state === "open");
+}
+
 const SORT_LABELS: Record<InboxSort, string> = {
 	newest: "Newest to oldest",
 	oldest: "Oldest to newest",
@@ -702,12 +706,26 @@ function Panel({
 	);
 }
 
-function DetailPane({ itemId, fallback }: { itemId: string; fallback: InboxItem | undefined }) {
-	const { data: detail, isLoading, isError, refetch } = useInboxItem(itemId);
+function DetailPane({
+	detailQuery,
+	fallback,
+	retainOnTransientError,
+	onLifecycleSuccess,
+}: {
+	detailQuery: ReturnType<typeof useInboxItem>;
+	fallback: InboxItem | undefined;
+	retainOnTransientError: boolean;
+	onLifecycleSuccess: (state: InboxState) => void;
+}) {
+	const { data: detail, isLoading, isError, error, isFetching, refetch } = detailQuery;
 	const markDone = useMarkDone();
 	const dismiss = useDismissItem();
 	const reopen = useReopenItem();
 
+	const status = (error as (Error & { status?: number }) | null)?.status;
+	const itemUnavailable = status === 401 || status === 403 || status === 404 || status === 410;
+	const transientError = status === undefined || status === 408 || status === 429 || status >= 500;
+	const showRetainedItem = isError && retainOnTransientError && !!fallback && transientError;
 	const item = detail ?? fallback;
 
 	if (isLoading && !item) {
@@ -718,10 +736,7 @@ function DetailPane({ itemId, fallback }: { itemId: string; fallback: InboxItem 
 			</div>
 		);
 	}
-	// The query does not retry, so a failure leaves isLoading false and item
-	// undefined. Falling back to the spinner here would leave it turning forever
-	// with nothing on the way.
-	if ((isError && !detail) || !item) {
+	if (!item || (isError && (itemUnavailable || (!detail && !showRetainedItem)))) {
 		return (
 			<PaneState
 				icon={TriangleAlert}
@@ -759,6 +774,15 @@ function DetailPane({ itemId, fallback }: { itemId: string; fallback: InboxItem 
 				title={subjectPath(item)}
 				subtitle={item.body ?? undefined}
 			/>
+
+			{showRetainedItem && (
+				<div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground" role="status">
+					Could not refresh this notification.
+					<Button variant="ghost" disabled={isFetching} onClick={() => refetch()}>
+						Try again
+					</Button>
+				</div>
+			)}
 
 			<Panel title={panelTitle} className="mt-[18px]">
 				<InsightList className="mt-3">
@@ -819,7 +843,9 @@ function DetailPane({ itemId, fallback }: { itemId: string; fallback: InboxItem 
 					<>
 						<Button
 							variant="ghost"
-							onClick={() => markDone.mutate(item.id)}
+							onClick={() =>
+								markDone.mutate(item.id, { onSuccess: () => onLifecycleSuccess("done") })
+							}
 							disabled={markDone.isPending}
 						>
 							<Check className="h-3.5 w-3.5" />
@@ -827,7 +853,9 @@ function DetailPane({ itemId, fallback }: { itemId: string; fallback: InboxItem 
 						</Button>
 						<Button
 							variant="ghost"
-							onClick={() => dismiss.mutate(item.id)}
+							onClick={() =>
+								dismiss.mutate(item.id, { onSuccess: () => onLifecycleSuccess("dismissed") })
+							}
 							disabled={dismiss.isPending}
 						>
 							<X className="h-3.5 w-3.5" />
@@ -837,7 +865,9 @@ function DetailPane({ itemId, fallback }: { itemId: string; fallback: InboxItem 
 				) : (
 					<Button
 						variant="ghost"
-						onClick={() => reopen.mutate(item.id)}
+						onClick={() =>
+							reopen.mutate(item.id, { onSuccess: () => onLifecycleSuccess("open") })
+						}
 						disabled={reopen.isPending}
 					>
 						<RotateCcw className="h-3.5 w-3.5" />
@@ -880,18 +910,25 @@ export default function InboxPage() {
 	const [page, setPage] = useState(1);
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const [openedUnread, setOpenedUnread] = useState<{ item: InboxItem; openedAt: number } | null>(
+		null,
+	);
 	const [railOpen, setRailOpen] = useState(false);
 	const detailRef = useRef<HTMLDivElement>(null);
 
 	// Typing must not fire a request per keystroke, and the delay has to clear
 	// the page reset too or page 3 outlives the filter that produced it.
 	useEffect(() => {
+		const nextQuery = search.trim();
+		if (nextQuery === query) return;
 		const timer = setTimeout(() => {
-			setQuery(search.trim());
+			setQuery(nextQuery);
 			setPage(1);
+			setSelectedId(null);
+			setOpenedUnread(null);
 		}, 300);
 		return () => clearTimeout(timer);
-	}, [search]);
+	}, [search, query]);
 
 	const listFilters: InboxFilters = useMemo(
 		() => ({
@@ -918,6 +955,9 @@ export default function InboxPage() {
 	const readAll = useReadAll();
 	const bulk = useBulkAction();
 	const markRead = useMarkRead();
+	const detailQuery = useInboxItem(selectedId);
+	const detailState = detailQuery.data?.state;
+	const detailUpdatedAt = detailQuery.dataUpdatedAt;
 
 	const items = useMemo(() => data?.items ?? [], [data]);
 	// Trust the server's page size, not a copy of its default: the numbers below
@@ -927,9 +967,17 @@ export default function InboxPage() {
 	const pageSize = data?.page_size ?? 25;
 	const firstRow = (page - 1) * pageSize + 1;
 	const lastRow = (page - 1) * pageSize + items.length;
-	// not the same as opening: this never marks anything read, which is why it
-	// does not go through `openItem` below.
+	// Opening can remove a row from Unread. A workflow action that moves it
+	// outside the current folder or action filter still releases its detail.
 	useEffect(() => {
+		if (openedUnread) {
+			// A cached detail can predate the row the reviewer just opened.
+			const state = detailUpdatedAt > openedUnread.openedAt ? detailState : undefined;
+			if (!state || belongsToInboxView(state, bucket, actionOnly)) return;
+			setOpenedUnread(null);
+		}
+
+		// The first-row preview never marks anything read.
 		if (items.length === 0) {
 			if (selectedId !== null) setSelectedId(null);
 			return;
@@ -937,7 +985,7 @@ export default function InboxPage() {
 		if (!selectedId || !items.some((item) => item.id === selectedId)) {
 			setSelectedId(items[0].id);
 		}
-	}, [items, selectedId]);
+	}, [actionOnly, bucket, detailState, detailUpdatedAt, items, openedUnread, selectedId]);
 
 	// A selection is only meaningful for rows still on screen. Keeping ids from
 	// a previous page would let a bulk action hit rows the user cannot see.
@@ -951,9 +999,15 @@ export default function InboxPage() {
 	const selectionHasResolved = items.some((item) => selected.has(item.id) && item.state !== "open");
 	const someChecked = visibleSelected.length > 0 && !allChecked;
 
-	const resetPage = () => {
+	const resetDetail = () => {
+		setSelectedId(null);
+		setOpenedUnread(null);
+	};
+
+	const resetPage = (viewChanged: boolean) => {
 		setPage(1);
 		setSelected(new Set());
+		if (viewChanged || page !== 1) resetDetail();
 	};
 
 	const toggleOne = (id: string, value: boolean) => {
@@ -995,6 +1049,7 @@ export default function InboxPage() {
 	 */
 	const openItem = (item: InboxItem) => {
 		setSelectedId(item.id);
+		setOpenedUnread(unreadOnly && !item.read ? { item, openedAt: Date.now() } : null);
 		if (!item.read) markRead.mutate(item.id);
 		if (typeof window !== "undefined" && window.matchMedia("(max-width: 899px)").matches) {
 			const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1009,7 +1064,14 @@ export default function InboxPage() {
 
 	const groups = useMemo(() => groupItems(items, group), [items, group]);
 	const filtersActive = Boolean(kind || subjectType || actionOnly || query || unreadOnly);
-	const selectedItem = items.find((item) => item.id === selectedId);
+	const selectedItem = items.find((item) => item.id === selectedId) ?? openedUnread?.item;
+
+	const releaseAfterLifecycleAction = (state: InboxState) => {
+		if (!belongsToInboxView(state, bucket, actionOnly)) {
+			// A late success must not clear a different selection or a new view.
+			setOpenedUnread((current) => (current === openedUnread ? null : current));
+		}
+	};
 
 	const railProps = {
 		bucket,
@@ -1020,23 +1082,23 @@ export default function InboxPage() {
 		counts,
 		onBucket: (b: InboxFolder) => {
 			setBucket(b);
-			resetPage();
+			resetPage(b !== bucket);
 		},
 		onUnreadOnly: (value: boolean) => {
 			setUnreadOnly(value);
-			resetPage();
+			resetPage(value !== unreadOnly);
 		},
 		onKind: (k: InboxKind | undefined) => {
 			setKind(k);
-			resetPage();
+			resetPage(k !== kind);
 		},
 		onSubjectType: (t: string | undefined) => {
 			setSubjectType(t);
-			resetPage();
+			resetPage(t !== subjectType);
 		},
 		onActionOnly: (v: boolean) => {
 			setActionOnly(v);
-			resetPage();
+			resetPage(v !== actionOnly);
 		},
 		onMarkAllRead: () => readAll.mutate(listFilters),
 		markAllDisabled: readAll.isPending || items.length === 0,
@@ -1236,6 +1298,7 @@ export default function InboxPage() {
 											onClick={() => {
 												setPage((p) => Math.max(1, p - 1));
 												setSelected(new Set());
+												resetDetail();
 											}}
 										>
 											Previous
@@ -1247,6 +1310,7 @@ export default function InboxPage() {
 											onClick={() => {
 												setPage((p) => p + 1);
 												setSelected(new Set());
+												resetDetail();
 											}}
 										>
 											Next
@@ -1260,7 +1324,13 @@ export default function InboxPage() {
 					{/* ── Right pane: the selected notification ── */}
 					<SplitPane ref={detailRef} data-testid="inbox-detail" className="scroll-mt-4">
 						{selectedId ? (
-							<DetailPane key={selectedId} itemId={selectedId} fallback={selectedItem} />
+							<DetailPane
+								key={selectedId}
+								detailQuery={detailQuery}
+								fallback={selectedItem}
+								retainOnTransientError={openedUnread?.item.id === selectedId}
+								onLifecycleSuccess={releaseAfterLifecycleAction}
+							/>
 						) : (
 							<PaneState
 								icon={InboxIcon}
@@ -1316,7 +1386,7 @@ export default function InboxPage() {
 										value={sort}
 										onValueChange={(v) => {
 											setSort(v as InboxSort);
-											resetPage();
+											resetPage(v !== sort);
 										}}
 									>
 										{(Object.keys(SORT_LABELS) as InboxSort[]).map((value) => (
