@@ -709,17 +709,23 @@ function Panel({
 function DetailPane({
 	detailQuery,
 	fallback,
+	retainOnTransientError,
 	onLifecycleSuccess,
 }: {
 	detailQuery: ReturnType<typeof useInboxItem>;
 	fallback: InboxItem | undefined;
+	retainOnTransientError: boolean;
 	onLifecycleSuccess: (state: InboxState) => void;
 }) {
-	const { data: detail, isLoading, isError, refetch } = detailQuery;
+	const { data: detail, isLoading, isError, error, isFetching, refetch } = detailQuery;
 	const markDone = useMarkDone();
 	const dismiss = useDismissItem();
 	const reopen = useReopenItem();
 
+	const status = (error as (Error & { status?: number }) | null)?.status;
+	const itemUnavailable = status === 401 || status === 403 || status === 404 || status === 410;
+	const transientError = status === undefined || status === 408 || status === 429 || status >= 500;
+	const showRetainedItem = isError && retainOnTransientError && !!fallback && transientError;
 	const item = detail ?? fallback;
 
 	if (isLoading && !item) {
@@ -730,10 +736,7 @@ function DetailPane({
 			</div>
 		);
 	}
-	// The query does not retry, so a failure leaves isLoading false and item
-	// undefined. Falling back to the spinner here would leave it turning forever
-	// with nothing on the way.
-	if ((isError && !detail) || !item) {
+	if (!item || (isError && (itemUnavailable || (!detail && !showRetainedItem)))) {
 		return (
 			<PaneState
 				icon={TriangleAlert}
@@ -771,6 +774,15 @@ function DetailPane({
 				title={subjectPath(item)}
 				subtitle={item.body ?? undefined}
 			/>
+
+			{showRetainedItem && (
+				<div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground" role="status">
+					Could not refresh this notification.
+					<Button variant="ghost" disabled={isFetching} onClick={() => refetch()}>
+						Try again
+					</Button>
+				</div>
+			)}
 
 			<Panel title={panelTitle} className="mt-[18px]">
 				<InsightList className="mt-3">
@@ -1316,6 +1328,7 @@ export default function InboxPage() {
 								key={selectedId}
 								detailQuery={detailQuery}
 								fallback={selectedItem}
+								retainOnTransientError={openedUnread?.item.id === selectedId}
 								onLifecycleSuccess={releaseAfterLifecycleAction}
 							/>
 						) : (

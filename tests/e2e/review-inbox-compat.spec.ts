@@ -165,3 +165,32 @@ test("an opened unread notice stays visible until Done moves it out of Inbox", a
   await detail.getByRole("button", { name: "Done", exact: true }).click();
   await expect(detail.getByText(second.title, { exact: true })).toBeVisible();
 });
+
+test("retains a newly opened unread notice after a temporary detail failure", async ({ page }) => {
+  const { second } = await mockReviewNotice(page, true);
+  const feed = page.getByTestId("inbox-feed");
+  const detail = page.getByTestId("inbox-detail");
+  let status = 503;
+  await page.route(`**/api/v1/inbox/${second.id}`, (route) =>
+    status === 200
+      ? route.fulfill({ json: { ...second, body: "Fresh notification detail", history: [] } })
+      : route.fulfill({ status }),
+  );
+
+  await showUnread(page);
+  await feed.getByText(second.title, { exact: true }).click();
+  await expect(feed.getByText(second.title, { exact: true })).toHaveCount(0);
+  const retry = detail.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  await expect(detail.getByText(second.title, { exact: true })).toBeVisible();
+
+  status = 404;
+  await retry.click();
+  await expect(detail.getByText("Could not load this item", { exact: true })).toBeVisible();
+  await expect(detail.getByText(second.title, { exact: true })).toHaveCount(0);
+
+  status = 200;
+  await retry.click();
+  await expect(detail.getByText("Fresh notification detail", { exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+});
