@@ -843,7 +843,9 @@ def get_registered_agents_only() -> bool:
 def get_registered_agent_names() -> set[str]:
     """Fetch the set of registered (approved) agent names from the server.
 
-    Returns empty set on any error (fail-open).
+    Missing credentials, unsuccessful responses, and expected transport or
+    response-parsing failures return an empty set. Configuration validation
+    errors from config.load() propagate to the caller.
     """
     try:
         cfg = config.load()
@@ -858,15 +860,17 @@ def get_registered_agent_names() -> set[str]:
         )
         if r.status_code == 200:
             return {item.get("name", "") for item in r.json() if item.get("name")}
-    except Exception:
-        pass
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError, AttributeError) as exc:
+        optic.debug("registered agent name lookup failed: error={}", type(exc).__name__)
     return set()
 
 
 def get_registered_mcp_names() -> set[str]:
     """Fetch the set of registered (approved) MCP names from the server.
 
-    Returns empty set on any error (fail-open).
+    Missing credentials, unsuccessful responses, and expected transport or
+    response-parsing failures return an empty set. Configuration validation
+    errors from config.load() propagate to the caller.
     """
     try:
         cfg = config.load()
@@ -881,8 +885,8 @@ def get_registered_mcp_names() -> set[str]:
         )
         if r.status_code == 200:
             return {item.get("name", "") for item in r.json() if item.get("name")}
-    except Exception:
-        pass
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError, AttributeError) as exc:
+        optic.debug("registered MCP name lookup failed: error={}", type(exc).__name__)
     return set()
 
 

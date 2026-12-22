@@ -1420,6 +1420,90 @@ def test_registered_name_helpers_filter_empty_names(monkeypatch, function_name, 
 
 
 @pytest.mark.parametrize("function_name", ["get_registered_agent_names", "get_registered_mcp_names"])
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        httpx.ConnectError("unavailable"),
+        httpx.InvalidURL("Invalid port"),
+        _response(200, text="not json"),
+        _response(200, data=["alpha"]),
+    ],
+)
+def test_registered_name_helpers_log_and_fail_open(monkeypatch, function_name, outcome):
+    get = MagicMock()
+    if isinstance(outcome, Exception):
+        get.side_effect = outcome
+    else:
+        get.return_value = outcome
+    monkeypatch.setattr(
+        client.config,
+        "load",
+        lambda: {"server_url": "https://registry.example.test", "access_token": "fake-access-token"},
+    )
+    monkeypatch.setattr(client.httpx, "get", get)
+    monkeypatch.setattr(client, "optic", MagicMock())
+
+    assert getattr(client, function_name)() == set()
+    client.optic.debug.assert_called_once()
+    message, error = client.optic.debug.call_args.args
+    assert message.endswith("name lookup failed: error={}")
+    assert isinstance(error, str)
+    if isinstance(outcome, Exception):
+        assert error == type(outcome).__name__
+    assert "fake-access-token" not in repr(client.optic.debug.call_args_list)
+
+
+@pytest.mark.parametrize("function_name", ["get_registered_agent_names", "get_registered_mcp_names"])
+def test_registered_name_helpers_propagate_config_validation_without_transport(monkeypatch, tmp_path, function_name):
+    monkeypatch.setattr(client.config, "CONFIG_FILE", tmp_path / "config.json")
+    for name in ("OBSERVAL_ACCESS_TOKEN", "OBSERVAL_API_KEY", "OBSERVAL_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(f"{name}_FILE", raising=False)
+    token = "private-test-token"
+    monkeypatch.setenv("OBSERVAL_ACCESS_TOKEN", token)
+    monkeypatch.setenv("OBSERVAL_ACCESS_TOKEN_FILE", str(tmp_path / "token"))
+    get = MagicMock()
+    monkeypatch.setattr(client.httpx, "get", get)
+
+    with pytest.raises(CliError) as error:
+        getattr(client, function_name)()
+
+    assert error.value.category is ErrorCategory.VALIDATION
+    assert error.value.operation == "Load CLI configuration"
+    assert token not in str(error.value)
+    get.assert_not_called()
+    client.optic.debug.assert_not_called()
+
+
+@pytest.mark.parametrize("function_name", ["get_registered_agent_names", "get_registered_mcp_names"])
+def test_registered_name_helpers_do_not_log_exception_message(monkeypatch, function_name):
+    from loguru import logger
+
+    token = "secret-token-value\n"
+    monkeypatch.setattr(
+        client.config,
+        "load",
+        lambda: {"server_url": "https://registry.example.test", "access_token": token},
+    )
+    monkeypatch.setattr(
+        client.httpx,
+        "get",
+        MagicMock(side_effect=httpx.LocalProtocolError(f"Illegal header value b'Bearer {token}'")),
+    )
+    monkeypatch.setattr(client, "optic", logger)
+    records = []
+    sink_id = logger.add(records.append, level="DEBUG", format="{message}")
+    try:
+        assert getattr(client, function_name)() == set()
+    finally:
+        logger.remove(sink_id)
+
+    output = "".join(records)
+    assert "LocalProtocolError" in output
+    assert "secret-token-value" not in output
+
+
+@pytest.mark.parametrize("function_name", ["get_registered_agent_names", "get_registered_mcp_names"])
 @pytest.mark.parametrize("failure", ["missing-config", "bad-status", "connection"])
 def test_registered_name_helpers_fail_open(monkeypatch, function_name, failure):
     if failure == "missing-config":
