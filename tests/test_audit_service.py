@@ -126,25 +126,32 @@ class TestAuditSink:
         monkeypatch.setattr(sink, "_FLUSH_THRESHOLD", 3)
         insert = AsyncMock()
         with patch(SINK_INSERT, insert):
-            for _ in range(3):
-                await sink.audit_sink(_sink_message({"audit": True, "action": "test.action"}))
+            for n in range(3):
+                extra = {"audit": True, "event_id": f"e{n}", "actor_id": f"u{n}", "action": f"test.action{n}"}
+                await sink.audit_sink(_sink_message(extra))
 
         insert.assert_awaited_once()
-        assert len(insert.await_args.args[0]) == 3
+        batch = insert.await_args.args[0]
+        assert [(row["event_id"], row["actor_id"], row["action"]) for row in batch] == [
+            ("e0", "u0", "test.action0"),
+            ("e1", "u1", "test.action1"),
+            ("e2", "u2", "test.action2"),
+        ]
+        assert all(row["timestamp"] == "2026-05-24 05:20:00.500" for row in batch)
         assert len(sink_buffer) == 0
 
     @pytest.mark.asyncio
     async def test_failed_flush_does_not_raise_and_logs_the_error(self, sink_buffer) -> None:
         from services.audit.sink import _buffer_lock, _flush
 
-        sink_buffer.append({"event_id": "e1", "action": "test.action"})
-        with (
-            patch(SINK_INSERT, AsyncMock(side_effect=RuntimeError("clickhouse down"))),
-            patch("services.audit.sink.optic") as optic,
-        ):
+        row = {"event_id": "e1", "action": "test.action"}
+        sink_buffer.append(row)
+        insert = AsyncMock(side_effect=RuntimeError("clickhouse down"))
+        with patch(SINK_INSERT, insert), patch("services.audit.sink.optic") as optic:
             async with _buffer_lock:
                 await _flush()
 
+        insert.assert_awaited_once_with([row])
         message, count, error = optic.debug.call_args.args
         assert "rows lost" in message
         assert count == 1
@@ -273,13 +280,13 @@ class TestAuditEventHandlers:
     async def test_failed_flush_does_not_raise_and_logs_the_error(self, handler_buffer) -> None:
         from services.audit.event_handlers import _make_row, flush_audit_buffer
 
-        handler_buffer.append(_make_row(actor_id="u1", actor_email="a@example.com", action="a", resource_type="t"))
-        with (
-            patch(HANDLER_INSERT, AsyncMock(side_effect=RuntimeError("clickhouse down"))),
-            patch("services.audit.event_handlers.logger") as logger,
-        ):
+        row = _make_row(actor_id="u1", actor_email="a@example.com", action="a", resource_type="t")
+        handler_buffer.append(row)
+        insert = AsyncMock(side_effect=RuntimeError("clickhouse down"))
+        with patch(HANDLER_INSERT, insert), patch("services.audit.event_handlers.logger") as logger:
             count = await flush_audit_buffer()
 
+        insert.assert_awaited_once_with([row])
         assert count == 1
         logger.exception.assert_called_once()
 
@@ -294,5 +301,10 @@ class TestAuditEventHandlers:
             await bus.emit(LoginSuccess(user_id="u2", email="b@example.com", method="password"))
 
         insert.assert_awaited_once()
-        assert len(insert.await_args.args[0]) == 2
+        batch = insert.await_args.args[0]
+        assert [(row["actor_id"], row["actor_email"], row["action"], row["resource_type"]) for row in batch] == [
+            ("u1", "a@example.com", "auth.login_success", "session"),
+            ("u2", "b@example.com", "auth.login_success", "session"),
+        ]
+        assert all(json.loads(row["detail"]) == {"method": "password"} for row in batch)
         assert len(handler_buffer) == 0
