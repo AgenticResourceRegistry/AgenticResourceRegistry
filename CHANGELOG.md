@@ -44,6 +44,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixes
 
+- count each Claude Code API response's tokens once: every transcript line of a response repeated its usage, which overstated session token totals about 2–3×. Ingest keeps the usage on one line per response, including responses split across pushes, the trace view shows the stored counts, and ClickHouse migration 012 corrects existing sessions (#2213)
 - ignore malformed capability-lock entries when creating agents and attributing session resources (#2026)
 - cap Typer below 0.29, which makes every `observal` command fail when the package is installed with a fresh dependency resolution (`uv tool install`, `pipx`)
 - create missing custom POSIX installer directories and report unavailable privilege escalation clearly (#2028)
