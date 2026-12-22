@@ -27,6 +27,11 @@
           "href": "https://observal.io"
         },
         {
+          "anchor": "Factoriet",
+          "icon": "industry",
+          "href": "https://factoriet.io"
+        },
+        {
           "anchor": "Contributing Guide",
           "icon": "arrow-up-right-from-square",
           "href": "https://github.com/AgenticResourceRegistry/AgenticResourceRegistry/blob/main/CONTRIBUTING.md"
