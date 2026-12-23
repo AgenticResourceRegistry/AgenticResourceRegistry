@@ -19,7 +19,7 @@ from observal_cli.harness import (
     SessionSource,
     register_adapter,
 )
-from observal_cli.harness.base import BaseAdapter, inline_agent_prompt, parse_json_result
+from observal_cli.harness.base import BaseAdapter, _check_feature, inline_agent_prompt, parse_json_result
 from observal_cli.harness.protocol import HeadlessPlan, HeadlessRequest, HeadlessResult
 from observal_cli.shared.utils import extract_mcp_servers
 
@@ -137,6 +137,7 @@ class CursorAdapter(BaseAdapter):
         return True
 
     def scan_home(self, home: Path | None = None) -> ScanResult:
+        _check_feature(self.harness_name, "scan_home")
         home = home or Path.home()
         mcp_file = home / ".cursor" / "mcp.json"
         if not mcp_file.exists():
@@ -162,6 +163,7 @@ class CursorAdapter(BaseAdapter):
             return ScanResult()
 
     def scan_project(self, project_dir: Path) -> ScanResult:
+        _check_feature(self.harness_name, "scan_project")
         mcp_file = project_dir / ".cursor" / "mcp.json"
         if not mcp_file.exists():
             return ScanResult()
@@ -224,6 +226,7 @@ class CursorAdapter(BaseAdapter):
         return scanner.finish()
 
     def get_hook_spec(self) -> HookSpec:
+        _check_feature(self.harness_name, "get_hook_spec")
         return HookSpec(
             events=["tool_call", "tool_result"],
             format="http",
@@ -231,6 +234,7 @@ class CursorAdapter(BaseAdapter):
         )
 
     def detect_hooks(self, config_dir: Path) -> str:
+        _check_feature(self.harness_name, "detect_hooks")
         return "none"
 
     def allow_home_agent_profile(self, is_user_scope: bool) -> bool:

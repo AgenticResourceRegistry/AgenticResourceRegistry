@@ -142,22 +142,30 @@ def test_capability_gating_matches_cursor_features():
         _check_feature(adapter.harness_name, method)
 
 
-def test_capability_gating_raises_when_feature_is_missing(monkeypatch):
+def test_capability_gating_raises_when_feature_is_missing(tmp_path, monkeypatch):
     registry = HARNESS_REGISTRY["cursor"]
-    gated_methods = ("scan_home", "scan_project", "get_hook_spec", "generate_hook_config", "detect_hooks")
+    adapter = get_adapter("cursor")
 
     monkeypatch.setitem(registry, "capabilities", set())
-    for method in gated_methods:
-        with pytest.raises(NotSupportedError, match=rf"cursor does not support {method}"):
-            _check_feature("cursor", method)
+    with pytest.raises(NotSupportedError, match="cursor does not support scan_home"):
+        adapter.scan_home(home=tmp_path)
+    with pytest.raises(NotSupportedError, match="cursor does not support scan_project"):
+        adapter.scan_project(tmp_path)
+    with pytest.raises(NotSupportedError, match="cursor does not support get_hook_spec"):
+        adapter.get_hook_spec()
+    with pytest.raises(NotSupportedError, match="cursor does not support generate_hook_config"):
+        adapter.generate_hook_config(observal_url="http://localhost:8000", api_key="test-key")
+    with pytest.raises(NotSupportedError, match="cursor does not support detect_hooks"):
+        adapter.detect_hooks(tmp_path)
 
 
-def test_hook_methods_are_gated_when_only_mcp_is_supported(monkeypatch):
+def test_hook_methods_are_gated_when_only_mcp_is_supported(tmp_path, monkeypatch):
     registry = HARNESS_REGISTRY["cursor"]
+    adapter = get_adapter("cursor")
 
     monkeypatch.setitem(registry, "capabilities", {"mcp_servers"})
-    _check_feature("cursor", "scan_home")
+    assert adapter.scan_home(home=tmp_path).mcps == []
     with pytest.raises(NotSupportedError, match="cursor does not support get_hook_spec"):
-        _check_feature("cursor", "get_hook_spec")
+        adapter.get_hook_spec()
     with pytest.raises(NotSupportedError, match="cursor does not support detect_hooks"):
-        _check_feature("cursor", "detect_hooks")
+        adapter.detect_hooks(tmp_path)
