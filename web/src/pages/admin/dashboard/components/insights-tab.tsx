@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
 // SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
+// SPDX-FileCopyrightText: 2026 Deepesh Kumar <akadeepesh1710@gmail.com>
 // SPDX-License-Identifier: Apache-2.0
 
 
 import { Button } from "@/components/ui/button";
 import { useExecAIInsights, useExecDeveloperBreakdown, useGenerateExecAIInsights } from "@/hooks/use-api";
 import { Zap, AlertTriangle, TrendingUp, Users, Cpu, Crown, Loader2, RefreshCw } from "lucide-react";
+import { CardErrorBoundary } from "./card-error-boundary";
 
 const effortColors: Record<string, { bg: string; text: string; label: string }> = {
   low: { bg: "bg-success/10", text: "text-success", label: "Quick Win" },
@@ -160,93 +162,107 @@ export function InsightsTab() {
           </Button>
         </div>
       </div>
-      {insights.quick_wins.length > 0 && (
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <div className="flex items-center gap-2 mb-1">
-            <Zap className="h-4 w-4 text-success" />
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-success">Quick Wins</span>
-          </div>
-          <h3 className="text-sm font-semibold mb-1">Immediate savings with minimal effort</h3>
-          <p className="text-xs text-muted-foreground mb-4">
-            Combined potential: {insights.quick_wins.map(w => w.estimated_savings).join(" + ")} saved
-          </p>
-          <div className="space-y-3">
-            {insights.quick_wins.map((win, i) => {
-              const effort = effortColors[win.effort] ?? effortColors.medium;
-              return (
-                <div key={i} className="rounded-md bg-card shadow-sm p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <h4 className="text-sm font-medium">{win.title}</h4>
-                    <span className={`text-[10px] px-2 py-0.5 rounded ${effort.bg} ${effort.text} font-semibold`}>
-                      {effort.label} · {win.estimated_savings}
-                    </span>
+      <CardErrorBoundary>
+        {() => insights.quick_wins.length > 0 && (
+          <div className="rounded-xl bg-card shadow-sm p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <Zap className="h-4 w-4 text-success" />
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-success">Quick Wins</span>
+            </div>
+            <h3 className="text-sm font-semibold mb-1">Immediate savings with minimal effort</h3>
+            <p className="text-xs text-muted-foreground mb-4">
+              Combined potential: {insights.quick_wins.map(w => w.estimated_savings).join(" + ")} saved
+            </p>
+            <div className="space-y-3">
+              {insights.quick_wins.map((win, i) => {
+                const effort = effortColors[win.effort] ?? effortColors.medium;
+                return (
+                  <div key={i} className="rounded-md bg-card shadow-sm p-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="text-sm font-medium">{win.title}</h4>
+                      <span className={`text-[10px] px-2 py-0.5 rounded ${effort.bg} ${effort.text} font-semibold`}>
+                        {effort.label} · {win.estimated_savings}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">{win.detail}</p>
                   </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{win.detail}</p>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </CardErrorBoundary>
+      <CardErrorBoundary>
+        {() => insights.adoption_gaps.length > 0 && (
+          <div className="rounded-xl bg-card shadow-sm p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <AlertTriangle className="h-4 w-4 text-destructive" />
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-destructive">Adoption Gaps</span>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-success/10 text-success font-semibold">High Impact</span>
+            </div>
+            <div className="space-y-4 mt-3">
+              {insights.adoption_gaps.map((gap, i) => (
+                <div key={i}>
+                  <h4 className="text-sm font-semibold mb-1">{gap.title}</h4>
+                  <p className="text-sm text-muted-foreground leading-relaxed">{gap.detail}</p>
                 </div>
-              );
-            })}
+              ))}
+            </div>
           </div>
-        </div>
-      )}
-      {insights.adoption_gaps.length > 0 && (
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <div className="flex items-center gap-2 mb-1">
-            <AlertTriangle className="h-4 w-4 text-destructive" />
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-destructive">Adoption Gaps</span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-success/10 text-success font-semibold">High Impact</span>
+        )}
+      </CardErrorBoundary>
+      <CardErrorBoundary>
+        {() => insights.platform_insight.title && insights.platform_insight.title !== "Insufficient data" && (
+          <div className="rounded-xl bg-card shadow-sm p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <Users className="h-4 w-4 text-violet-400" />
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-violet-400">harness Performance</span>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-success/10 text-success font-semibold">High Impact</span>
+            </div>
+            <h4 className="text-sm font-semibold mt-2 mb-1">{insights.platform_insight.title}</h4>
+            <p className="text-sm text-muted-foreground leading-relaxed">{insights.platform_insight.detail}</p>
           </div>
-          <div className="space-y-4 mt-3">
-            {insights.adoption_gaps.map((gap, i) => (
-              <div key={i}>
-                <h4 className="text-sm font-semibold mb-1">{gap.title}</h4>
-                <p className="text-sm text-muted-foreground leading-relaxed">{gap.detail}</p>
-              </div>
-            ))}
+        )}
+      </CardErrorBoundary>
+      <CardErrorBoundary>
+        {() => insights.automation_opportunity.title && insights.automation_opportunity.title !== "Insufficient data" && (
+          <div className="rounded-lg border border-dashed border-warning/30 bg-warning/5 p-5">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-warning">Automation Opportunity</span>
+            </div>
+            <h4 className="text-sm font-semibold mb-1">{insights.automation_opportunity.title}</h4>
+            <p className="text-sm text-muted-foreground leading-relaxed">{insights.automation_opportunity.detail}</p>
           </div>
-        </div>
-      )}
-      {insights.platform_insight.title && insights.platform_insight.title !== "Insufficient data" && (
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <div className="flex items-center gap-2 mb-1">
-            <Users className="h-4 w-4 text-violet-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-violet-400">harness Performance</span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-success/10 text-success font-semibold">High Impact</span>
+        )}
+      </CardErrorBoundary>
+      <CardErrorBoundary>
+        {() => insights.model_insight.title && insights.model_insight.title !== "Insufficient data" && (
+          <div className="rounded-xl bg-card shadow-sm p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <TrendingUp className="h-4 w-4 text-info" />
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-info">Model Provider</span>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-success/10 text-success font-semibold">High Impact</span>
+            </div>
+            <h4 className="text-sm font-semibold mt-2 mb-1">{insights.model_insight.title}</h4>
+            <p className="text-sm text-muted-foreground leading-relaxed">{insights.model_insight.detail}</p>
           </div>
-          <h4 className="text-sm font-semibold mt-2 mb-1">{insights.platform_insight.title}</h4>
-          <p className="text-sm text-muted-foreground leading-relaxed">{insights.platform_insight.detail}</p>
-        </div>
-      )}
-      {insights.automation_opportunity.title && insights.automation_opportunity.title !== "Insufficient data" && (
-        <div className="rounded-lg border border-dashed border-warning/30 bg-warning/5 p-5">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-warning">Automation Opportunity</span>
+        )}
+      </CardErrorBoundary>
+      <CardErrorBoundary>
+        {() => insights.usage_pattern.title && insights.usage_pattern.title !== "Insufficient data" && (
+          <div className="rounded-xl bg-card shadow-sm p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <Crown className="h-4 w-4 text-warning" />
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-warning">Usage Pattern</span>
+            </div>
+            <h4 className="text-sm font-semibold mt-2 mb-1">{insights.usage_pattern.title}</h4>
+            <p className="text-sm text-muted-foreground leading-relaxed">{insights.usage_pattern.detail}</p>
           </div>
-          <h4 className="text-sm font-semibold mb-1">{insights.automation_opportunity.title}</h4>
-          <p className="text-sm text-muted-foreground leading-relaxed">{insights.automation_opportunity.detail}</p>
-        </div>
-      )}
-      {insights.model_insight.title && insights.model_insight.title !== "Insufficient data" && (
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <div className="flex items-center gap-2 mb-1">
-            <TrendingUp className="h-4 w-4 text-info" />
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-info">Model Provider</span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-success/10 text-success font-semibold">High Impact</span>
-          </div>
-          <h4 className="text-sm font-semibold mt-2 mb-1">{insights.model_insight.title}</h4>
-          <p className="text-sm text-muted-foreground leading-relaxed">{insights.model_insight.detail}</p>
-        </div>
-      )}
-      {insights.usage_pattern.title && insights.usage_pattern.title !== "Insufficient data" && (
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <div className="flex items-center gap-2 mb-1">
-            <Crown className="h-4 w-4 text-warning" />
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-warning">Usage Pattern</span>
-          </div>
-          <h4 className="text-sm font-semibold mt-2 mb-1">{insights.usage_pattern.title}</h4>
-          <p className="text-sm text-muted-foreground leading-relaxed">{insights.usage_pattern.detail}</p>
-        </div>
-      )}
-      <DeveloperBreakdown />
+        )}
+      </CardErrorBoundary>
+      <CardErrorBoundary>
+        <DeveloperBreakdown />
+      </CardErrorBoundary>
     </div>
   );
 }

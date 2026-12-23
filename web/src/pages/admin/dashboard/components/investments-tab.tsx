@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vishnu Muthiah <vishnu.muthiah04@gmail.com>
 // SPDX-FileCopyrightText: 2026 Lokesh Selvam <lokeshselvam7025@gmail.com>
+// SPDX-FileCopyrightText: 2026 Deepesh Kumar <akadeepesh1710@gmail.com>
 // SPDX-License-Identifier: Apache-2.0
 
 
@@ -12,6 +13,7 @@ import { useExecPlatforms, useExecStrategicInsights } from "@/hooks/use-api";
 import type { ExecPlatformScore } from "@/lib/types";
 
 import { CHART_SERIES } from "@/lib/chart-theme";
+import { CardErrorBoundary } from "./card-error-boundary";
 
 const COLORS = CHART_SERIES;
 
@@ -73,118 +75,136 @@ export function InvestmentsTab() {
 
   return (
     <div className="space-y-6 pt-4">
-      <div className="rounded-xl bg-card shadow-sm p-5">
-        <h3 className="text-sm font-medium mb-1">Platform Adoption</h3>
-        <p className="text-xs text-muted-foreground mb-4">Sorted by usage volume. Click a bar to view platform details.</p>
-        <ResponsiveContainer width="100%" height={280}>
-          <BarChart data={chartData} margin={{ top: 10, right: 10, bottom: 0, left: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="oklch(var(--border))" strokeOpacity={0.5} vertical={false} />
-            <XAxis dataKey="name" tick={{ fill: "var(--chart-axis-tick)", fontSize: 11 }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fill: "var(--chart-axis-tick)", fontSize: 11 }} tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}K` : v} axisLine={false} tickLine={false} />
-            <Tooltip formatter={(value) => [Number(value).toLocaleString(), "Sessions"]} contentStyle={{ background: "oklch(var(--background))", border: "1px solid oklch(var(--border))", borderRadius: 8, fontSize: 12 }} cursor={{ fill: "oklch(var(--muted))", opacity: 0.3 }} />
-            <Bar dataKey="sessions" radius={[6, 6, 0, 0]} barSize={48} onClick={(_, index) => setSelected(index)} className="cursor-pointer" activeBar={false}>
-              {chartData.map((entry, i) => (
-                <Cell key={i} fill={i === selected ? entry.color : `${entry.color}66`} />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+      <CardErrorBoundary>
+        {() => (
+          <div className="rounded-xl bg-card shadow-sm p-5">
+            <h3 className="text-sm font-medium mb-1">Platform Adoption</h3>
+            <p className="text-xs text-muted-foreground mb-4">Sorted by usage volume. Click a bar to view platform details.</p>
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={chartData} margin={{ top: 10, right: 10, bottom: 0, left: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="oklch(var(--border))" strokeOpacity={0.5} vertical={false} />
+                <XAxis dataKey="name" tick={{ fill: "var(--chart-axis-tick)", fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: "var(--chart-axis-tick)", fontSize: 11 }} tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}K` : v} axisLine={false} tickLine={false} />
+                <Tooltip formatter={(value) => [Number(value).toLocaleString(), "Sessions"]} contentStyle={{ background: "oklch(var(--background))", border: "1px solid oklch(var(--border))", borderRadius: 8, fontSize: 12 }} cursor={{ fill: "oklch(var(--muted))", opacity: 0.3 }} />
+                <Bar dataKey="sessions" radius={[6, 6, 0, 0]} barSize={48} onClick={(_, index) => setSelected(index)} className="cursor-pointer" activeBar={false}>
+                  {chartData.map((entry, i) => (
+                    <Cell key={i} fill={i === selected ? entry.color : `${entry.color}66`} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </CardErrorBoundary>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-3 h-3 rounded" style={{ background: COLORS[selected % COLORS.length] }} />
-              <h3 className="text-lg font-semibold">{platform.platform}</h3>
-            </div>
-            <div className="text-2xl font-bold tabular-nums" style={{ color: COLORS[selected % COLORS.length] }}>
-              {(platform.sessions / 1000).toFixed(1)}K
-              <span className="text-xs font-normal text-muted-foreground ml-1">sessions</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 border-t border-border pt-4 sm:grid-cols-2">
-            {hasCostData && (
-              <div className="text-center">
-                <div className="text-lg font-bold text-success">${platform.avg_cost.toFixed(3)}</div>
-                <div className="text-xs text-muted-foreground">Avg Cost/Task</div>
+        <CardErrorBoundary>
+          {() => (
+            <div className="rounded-xl bg-card shadow-sm p-5">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-3 h-3 rounded" style={{ background: COLORS[selected % COLORS.length] }} />
+                  <h3 className="text-lg font-semibold">{platform.platform}</h3>
+                </div>
+                <div className="text-2xl font-bold tabular-nums" style={{ color: COLORS[selected % COLORS.length] }}>
+                  {(platform.sessions / 1000).toFixed(1)}K
+                  <span className="text-xs font-normal text-muted-foreground ml-1">sessions</span>
+                </div>
               </div>
-            )}
-            <div className="text-center">
-              <div className="text-lg font-bold">{formatPercent(platform.success_rate)}</div>
-              <div className="text-xs text-muted-foreground">Success Rate</div>
-            </div>
-          </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="text-center">
-              <div className="text-lg font-bold">{platform.avg_latency_ms.toFixed(0)}ms</div>
-              <div className="text-xs text-muted-foreground">Avg Latency</div>
-            </div>
-            <div className="text-center">
-              <div className="text-lg font-bold">{formatPercent(platform.error_rate)}</div>
-              <div className="text-xs text-muted-foreground">Error Rate</div>
-            </div>
-            <div className="text-center">
-              <div className="text-lg font-bold">{platform.users}</div>
-              <div className="text-xs text-muted-foreground">Users</div>
-            </div>
-          </div>
-        </div>
-        <div className="rounded-xl bg-card shadow-sm p-5">
-          <h3 className="text-sm font-medium mb-2">Platform signals</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <RadarChart data={radarData} cx="50%" cy="50%" outerRadius="80%">
-              <PolarGrid stroke="oklch(var(--border))" strokeOpacity={0.5} />
-              <PolarAngleAxis dataKey="metric" tick={{ fill: "oklch(var(--muted-foreground))", fontSize: 11 }} />
-              <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
-              <Radar
-                dataKey="value"
-                stroke={COLORS[selected % COLORS.length]}
-                fill={COLORS[selected % COLORS.length]}
-                fillOpacity={0.2}
-                strokeWidth={2.5}
-              />
-            </RadarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-      <div className="overflow-x-auto rounded-xl bg-card shadow-sm">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border bg-muted/30">
-              <th className="text-left p-3 font-medium">Platform</th>
-              <th className="text-left p-3 font-medium">Sessions</th>
-              <th className="text-left p-3 font-medium">Users</th>
-              <th className="text-left p-3 font-medium">Avg Cost</th>
-              <th className="text-left p-3 font-medium">Success</th>
-              <th className="text-left p-3 font-medium">Latency</th>
-            </tr>
-          </thead>
-          <tbody>
-            {platforms.map((p, i) => (
-              <tr
-                key={p.platform}
-                className={`border-b border-border cursor-pointer hover:bg-muted/20 ${i === selected ? "bg-muted/40" : ""}`}
-                onClick={() => setSelected(i)}
-              >
-                <td className="p-3 font-medium">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2.5 h-2.5 rounded-sm" style={{ background: COLORS[i % COLORS.length] }} />
-                    {p.platform}
+              <div className="grid grid-cols-1 gap-4 border-t border-border pt-4 sm:grid-cols-2">
+                {hasCostData && (
+                  <div className="text-center">
+                    <div className="text-lg font-bold text-success">${platform.avg_cost.toFixed(3)}</div>
+                    <div className="text-xs text-muted-foreground">Avg Cost/Task</div>
                   </div>
-                </td>
-                <td className="p-3 tabular-nums font-semibold">{p.sessions >= 1000 ? `${(p.sessions / 1000).toFixed(1)}K` : p.sessions}</td>
-                <td className="p-3 tabular-nums">{p.users}</td>
-                <td className="p-3 tabular-nums font-mono text-xs">${p.avg_cost.toFixed(3)}</td>
-                <td className="p-3 tabular-nums">{formatPercent(p.success_rate)}</td>
-                <td className="p-3 tabular-nums">{p.avg_latency_ms.toFixed(0)}ms</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                )}
+                <div className="text-center">
+                  <div className="text-lg font-bold">{formatPercent(platform.success_rate)}</div>
+                  <div className="text-xs text-muted-foreground">Success Rate</div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="text-center">
+                  <div className="text-lg font-bold">{platform.avg_latency_ms.toFixed(0)}ms</div>
+                  <div className="text-xs text-muted-foreground">Avg Latency</div>
+                </div>
+                <div className="text-center">
+                  <div className="text-lg font-bold">{formatPercent(platform.error_rate)}</div>
+                  <div className="text-xs text-muted-foreground">Error Rate</div>
+                </div>
+                <div className="text-center">
+                  <div className="text-lg font-bold">{platform.users}</div>
+                  <div className="text-xs text-muted-foreground">Users</div>
+                </div>
+              </div>
+            </div>
+          )}
+        </CardErrorBoundary>
+        <CardErrorBoundary>
+          {() => (
+            <div className="rounded-xl bg-card shadow-sm p-5">
+              <h3 className="text-sm font-medium mb-2">Platform signals</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <RadarChart data={radarData} cx="50%" cy="50%" outerRadius="80%">
+                  <PolarGrid stroke="oklch(var(--border))" strokeOpacity={0.5} />
+                  <PolarAngleAxis dataKey="metric" tick={{ fill: "oklch(var(--muted-foreground))", fontSize: 11 }} />
+                  <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+                  <Radar
+                    dataKey="value"
+                    stroke={COLORS[selected % COLORS.length]}
+                    fill={COLORS[selected % COLORS.length]}
+                    fillOpacity={0.2}
+                    strokeWidth={2.5}
+                  />
+                </RadarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </CardErrorBoundary>
       </div>
-      <ModelComparison />
+      <CardErrorBoundary>
+        {() => (
+          <div className="overflow-x-auto rounded-xl bg-card shadow-sm">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/30">
+                  <th className="text-left p-3 font-medium">Platform</th>
+                  <th className="text-left p-3 font-medium">Sessions</th>
+                  <th className="text-left p-3 font-medium">Users</th>
+                  <th className="text-left p-3 font-medium">Avg Cost</th>
+                  <th className="text-left p-3 font-medium">Success</th>
+                  <th className="text-left p-3 font-medium">Latency</th>
+                </tr>
+              </thead>
+              <tbody>
+                {platforms.map((p, i) => (
+                  <tr
+                    key={p.platform}
+                    className={`border-b border-border cursor-pointer hover:bg-muted/20 ${i === selected ? "bg-muted/40" : ""}`}
+                    onClick={() => setSelected(i)}
+                  >
+                    <td className="p-3 font-medium">
+                      <div className="flex items-center gap-2">
+                        <div className="w-2.5 h-2.5 rounded-sm" style={{ background: COLORS[i % COLORS.length] }} />
+                        {p.platform}
+                      </div>
+                    </td>
+                    <td className="p-3 tabular-nums font-semibold">{p.sessions >= 1000 ? `${(p.sessions / 1000).toFixed(1)}K` : p.sessions}</td>
+                    <td className="p-3 tabular-nums">{p.users}</td>
+                    <td className="p-3 tabular-nums font-mono text-xs">${p.avg_cost.toFixed(3)}</td>
+                    <td className="p-3 tabular-nums">{formatPercent(p.success_rate)}</td>
+                    <td className="p-3 tabular-nums">{p.avg_latency_ms.toFixed(0)}ms</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardErrorBoundary>
+      <CardErrorBoundary>
+        <ModelComparison />
+      </CardErrorBoundary>
     </div>
   );
 }
