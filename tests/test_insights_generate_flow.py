@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import Uuid, create_engine, literal
+from sqlalchemy import URL, Uuid, create_engine, literal
 from sqlalchemy.orm import Session, make_transient
 from sqlalchemy.pool import NullPool
 from sqlalchemy.sql import visitors
@@ -51,7 +51,8 @@ async def test_generate_report_can_be_polled_until_completed(monkeypatch, tmp_pa
     content = {"metrics": metrics, "narrative": narrative, "coverage": coverage, "sessions_analyzed": 3}
 
     # Poll on a separate connection so only committed worker progress is visible.
-    engine = create_engine(f"sqlite:///{tmp_path / 'reports.db'}", poolclass=NullPool)
+    url = URL.create("sqlite", database=str(tmp_path / "reports.db"))
+    engine = create_engine(url, poolclass=NullPool)
     InsightReport.__table__.create(engine)
 
     # SQLite's UUID binder needs a UUID object for the string passed by the job.
