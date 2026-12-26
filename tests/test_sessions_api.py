@@ -55,6 +55,15 @@ LIST_SQL_UNFILTERED = (
     "WHERE session_id != '' AND parent_session_id = '' AND prompt_count > 0 "
     "ORDER BY if(harness = 'kiro', greatest(last_event_time, last_source_ingest_at), last_event_time) DESC LIMIT 50 OFFSET 0"
 )
+LIST_SQL_USER = LIST_SQL_UNFILTERED.replace(
+    "prompt_count > 0 ORDER BY", "prompt_count > 0 AND user_id = {uid:String} ORDER BY"
+)
+TRACE_PRIVACY_CASES = [
+    pytest.param(UserRole.user, True, True, id="user-private"),
+    pytest.param(UserRole.admin, True, True, id="admin-private"),
+    pytest.param(UserRole.super_admin, True, False, id="super-admin-private"),
+    pytest.param(UserRole.admin, False, False, id="admin-public"),
+]
 IDENTITY_SQL_USER = (
     "SELECT project_id, user_id, harness FROM session_events FINAL WHERE session_id = {sid:String} "
     "AND user_id = {uid:String} ORDER BY ingested_at DESC LIMIT 1"
@@ -296,10 +305,25 @@ async def test_admin_mine_filter_is_user_scoped(monkeypatch):
     )
 
     sql, params = query.await_args.args
-    assert _sql(sql) == _sql(
-        LIST_SQL_UNFILTERED.replace("prompt_count > 0 ORDER BY", "prompt_count > 0 AND user_id = {uid:String} ORDER BY")
-    )
+    assert _sql(sql) == _sql(LIST_SQL_USER)
     assert params == {"param_uid": "admin-id"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("role", "trace_privacy", "scoped"), TRACE_PRIVACY_CASES)
+async def test_list_sessions_applies_trace_privacy(monkeypatch, role, trace_privacy, scoped):
+    query = AsyncMock(return_value=[])
+    monkeypatch.setattr(sessions, "_ch_json", query)
+
+    async with _api_client(_user(role, trace_privacy=trace_privacy)) as client:
+        response = await client.get("/api/v1/sessions")
+
+    assert response.status_code == 200
+    assert response.json() == []
+    query.assert_awaited_once()
+    sql, params = query.await_args.args
+    assert _sql(sql) == _sql(LIST_SQL_USER if scoped else LIST_SQL_UNFILTERED)
+    assert params == ({"param_uid": str(USER_ID)} if scoped else None)
 
 
 @pytest.mark.asyncio
@@ -626,22 +650,32 @@ async def test_session_detail_empty_identity_preserves_identifier_and_user_isola
 
 
 @pytest.mark.asyncio
-async def test_admin_session_detail_uses_canonical_identity_for_both_event_queries(monkeypatch):
-    identity = {"project_id": "project-a", "user_id": str(OTHER_USER_ID), "harness": "cursor"}
+@pytest.mark.parametrize(("role", "trace_privacy", "scoped"), TRACE_PRIVACY_CASES)
+async def test_session_detail_applies_trace_privacy_and_uses_canonical_identity(
+    monkeypatch, role, trace_privacy, scoped
+):
+    owner_id = str(USER_ID if scoped else OTHER_USER_ID)
+    identity = {"project_id": "project-a", "user_id": owner_id, "harness": "cursor"}
     query = AsyncMock(side_effect=[[identity], [], []])
     monkeypatch.setattr(sessions, "_ch_json", query)
 
-    result = await sessions.get_session("shared-id", after_offset=None, current_user=_user(UserRole.admin))
+    async with _api_client(_user(role, trace_privacy=trace_privacy)) as client:
+        response = await client.get("/api/v1/sessions/shared-id")
 
+    identity_sql = IDENTITY_SQL_USER if scoped else IDENTITY_SQL_ADMIN
+    identity_params = {"param_sid": "shared-id"}
+    if scoped:
+        identity_params["param_uid"] = str(USER_ID)
     params = {
         "param_sid": "shared-id",
         "param_pid": "project-a",
-        "param_uid": str(OTHER_USER_ID),
+        "param_uid": owner_id,
         "param_harness": "cursor",
     }
-    assert result == {"session_id": "shared-id", "service_name": "", "events": [], "traces": []}
+    assert response.status_code == 200
+    assert response.json() == {"session_id": "shared-id", "service_name": "", "events": [], "traces": []}
     assert [(_sql(item.args[0]), item.args[1]) for item in query.await_args_list] == [
-        (_sql(IDENTITY_SQL_ADMIN), {"param_sid": "shared-id"}),
+        (_sql(identity_sql), identity_params),
         (_sql(MAIN_SQL), params),
         (_sql(SUB_SQL), params),
     ]
