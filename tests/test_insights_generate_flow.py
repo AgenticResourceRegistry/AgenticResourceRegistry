@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import Uuid, create_engine, literal
 from sqlalchemy.orm import Session, make_transient
+from sqlalchemy.pool import NullPool
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import BindParameter
 
@@ -29,7 +30,7 @@ def _result(row=None):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("subject_type", ["agent", "component"])
-async def test_generate_report_can_be_polled_until_completed(monkeypatch, subject_type):
+async def test_generate_report_can_be_polled_until_completed(monkeypatch, tmp_path, subject_type):
     from api import deps
     from api.routes import component_activity, insights
     from jobs.catalog import generate_insight_report
@@ -49,8 +50,8 @@ async def test_generate_report_can_be_polled_until_completed(monkeypatch, subjec
     narrative = {"summary": "Deterministic fixture"}
     content = {"metrics": metrics, "narrative": narrative, "coverage": coverage, "sessions_analyzed": 3}
 
-    # Give each request and the worker a separate session over the same reports.
-    engine = create_engine("sqlite://")
+    # Poll on a separate connection so only committed worker progress is visible.
+    engine = create_engine(f"sqlite:///{tmp_path / 'reports.db'}", poolclass=NullPool)
     InsightReport.__table__.create(engine)
 
     # SQLite's UUID binder needs a UUID object for the string passed by the job.
