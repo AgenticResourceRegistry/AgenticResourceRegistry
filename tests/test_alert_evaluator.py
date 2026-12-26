@@ -6,11 +6,13 @@
 """Tests for alert evaluation engine, SSRF protection, and webhook delivery."""
 
 import asyncio
+import json
 import threading
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 
@@ -229,58 +231,90 @@ class TestDeliverWebhook:
 
 class TestEvaluateAlerts:
     @pytest.mark.asyncio
-    async def test_full_flow_fires_alert_and_records_history(self):
+    async def test_full_flow_fires_signed_alert_and_records_history(self):
+        from models.alert import AlertRule
+        from models.user import User, UserRole
         from services.alert_evaluator import evaluate_alerts
+        from services.webhook_signer import verify_signature
 
-        rule = MagicMock()
-        rule.id = uuid.uuid4()
-        rule.name = "High Error Rate"
-        rule.metric = "error_rate"
-        rule.threshold = 0.10
-        rule.condition = "above"
-        rule.target_type = "agent"
-        rule.target_id = "agent-1"
-        rule.webhook_url = "https://example.com/webhook"
-        rule.webhook_secret = "a" * 64
-        rule.status = "active"
-        rule.last_triggered = None
-
-        mock_scalars = MagicMock()
-        mock_scalars.all.return_value = [rule]
-        mock_result = MagicMock()
-        mock_result.scalars.return_value = mock_scalars
+        creator = User(id=uuid.uuid4(), role=UserRole.admin)
+        rule = AlertRule(
+            id=uuid.uuid4(),
+            name="High Token Usage",
+            metric="token_usage",
+            threshold=1000,
+            condition="above",
+            target_type="agent",
+            target_id="agent-1",
+            webhook_url="https://example.test/webhook",
+            webhook_secret="a" * 64,
+            status="active",
+            created_by=creator.id,
+        )
         mock_db = AsyncMock()
-        mock_db.execute = AsyncMock(return_value=mock_result)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = [rule]
+        mock_db.execute.return_value = mock_result
+        mock_db.get.return_value = creator
         mock_db.add = MagicMock()
-        mock_db.commit = AsyncMock()
         mock_session_ctx = AsyncMock()
-        mock_session_ctx.__aenter__ = AsyncMock(return_value=mock_db)
-        mock_session_ctx.__aexit__ = AsyncMock(return_value=False)
+        mock_session_ctx.__aenter__.return_value = mock_db
 
+        requests = []
+
+        def receive(request):
+            requests.append(request)
+            return httpx.Response(200)
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(receive))
         with (
-            patch(
-                "services.alert_evaluator.async_session",
-                return_value=mock_session_ctx,
-            ),
-            patch(
-                "services.alert_evaluator.watchable_target_id",
-                new_callable=AsyncMock,
-                side_effect=lambda _db, _user, _type, target_id: target_id,
-            ),
-            patch(
-                "services.alert_evaluator._query_metric",
-                new_callable=AsyncMock,
-                return_value=0.25,
-            ),
-            patch(
-                "services.alert_evaluator._deliver_webhook_signed",
-                new_callable=AsyncMock,
-                return_value=(200, None),
-            ),
+            patch("services.alert_evaluator.async_session", return_value=mock_session_ctx),
+            patch("services.alert_evaluator._query_metric", new_callable=AsyncMock, return_value=1500.0),
+            patch("services.ssrf_guard.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 0))]),
+            patch("services.webhook_delivery.httpx.AsyncClient", return_value=client),
+            patch("services.webhook_delivery._delivery_buffer", []),
+            patch("services.clickhouse._insert_webhook_deliveries", new_callable=AsyncMock) as insert_deliveries,
         ):
             await evaluate_alerts({})
-        mock_db.add.assert_called_once()
+
+        assert len(requests) == 1
+        request = requests[0]
+        assert request.method == "POST"
+        assert str(request.url) == rule.webhook_url
+        assert request.headers["Content-Type"] == "application/json"
         assert rule.last_triggered is not None
+        payload = json.loads(request.content)
+        assert payload == {
+            "alert_rule_id": str(rule.id),
+            "alert_name": rule.name,
+            "metric": "token_usage",
+            "metric_value": 1500.0,
+            "threshold": 1000,
+            "condition": "above",
+            "target_type": "agent",
+            "target_id": "agent-1",
+            "fired_at": rule.last_triggered.isoformat(),
+        }
+        signature = request.headers["X-Observal-Signature"]
+        assert signature.startswith("sha256=")
+        timestamp = int(request.headers["X-Observal-Timestamp"])
+        assert verify_signature(rule.webhook_secret, signature.removeprefix("sha256="), timestamp, request.content)
+        event_id = request.headers["X-Observal-Event-Id"]
+        assert uuid.UUID(event_id).version == 4
+
+        mock_db.add.assert_called_once()
+        history = mock_db.add.call_args.args[0]
+        assert history.alert_rule_id == rule.id
+        assert history.metric_value == 1500.0
+        assert history.fired_at == rule.last_triggered
+        assert history.delivery_status == "delivered"
+        assert history.response_code == 200
+        mock_db.commit.assert_awaited_once()
+        insert_deliveries.assert_awaited_once()
+        record = insert_deliveries.await_args.args[0][0]
+        assert record["event_id"] == event_id
+        assert record["alert_rule_id"] == str(rule.id)
+        assert record["delivery_status"] == "delivered"
 
     @pytest.mark.asyncio
     async def test_condition_not_met_skips_webhook(self):
@@ -378,6 +412,66 @@ class TestEvaluateAlerts:
         ):
             await evaluate_alerts({})
         mock_db.add.assert_not_called()
+
+
+class TestCreateAlert:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("webhook_url", "expected_status"),
+        [("https://example.test/webhook", 201), ("http://127.0.0.1/webhook", 400)],
+    )
+    async def test_create_alert_validates_url_and_returns_created_rule(self, webhook_url, expected_status):
+        from fastapi import FastAPI
+
+        from api.deps import get_current_user, get_db
+        from api.routes.alert import router
+        from models.user import User, UserRole
+
+        creator = User(id=uuid.uuid4(), role=UserRole.admin)
+        rule_id = uuid.uuid4()
+        mock_db = AsyncMock()
+        mock_db.add = MagicMock()
+
+        async def refresh(rule):
+            rule.id = rule_id
+            rule.created_at = datetime.now(UTC)
+            rule.status = "active"
+
+        mock_db.refresh.side_effect = refresh
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = lambda: creator
+        app.dependency_overrides[get_db] = lambda: mock_db
+        body = {
+            "name": "High Token Usage",
+            "metric": "token_usage",
+            "threshold": 1000,
+            "condition": "above",
+            "webhook_url": webhook_url,
+        }
+        with patch("services.ssrf_guard.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 0))]):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.post("/api/v1/alerts", json=body)
+
+        assert response.status_code == expected_status
+        if expected_status == 400:
+            assert "private" in response.json()["detail"]
+            mock_db.add.assert_not_called()
+            mock_db.commit.assert_not_awaited()
+            return
+
+        mock_db.add.assert_called_once()
+        rule = mock_db.add.call_args.args[0]
+        mock_db.commit.assert_awaited_once()
+        mock_db.refresh.assert_awaited_once_with(rule)
+        assert rule.created_by == creator.id
+        assert len(rule.webhook_secret) == 64
+        result = response.json()
+        assert result["id"] == str(rule_id)
+        assert all(result[field] == value for field, value in body.items())
+        assert result["status"] == "active"
+        assert result["webhook_secret_last4"] == rule.webhook_secret[-4:]
+        assert "webhook_secret" not in result
 
 
 class TestAlertRouteSSRF:
